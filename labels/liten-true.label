@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<DieCutLabel Version="8.0" Units="twips">
+<DieCutLabel Version="8.0" Units="twips" MediaType="Default">
 	<PaperOrientation>Landscape</PaperOrientation>
 	<Id>MultiPurpose11355</Id>
 	<IsOutlined>false</IsOutlined>
