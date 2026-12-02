@@ -9,9 +9,9 @@ export default defineConfig({
     plugins: [react()],
     server: {
         proxy: {
-            '/Visma-artiklar-03012025.xlsx': 'http://localhost:63425',
-            '/preview': 'http://localhost:63425',
-            '/print': 'http://localhost:63425',
+            '/Visma-artiklar-03012025.xlsx': 'http://localhost:55000',
+            '/preview': 'http://localhost:55000',
+            '/print': 'http://localhost:55000',
         },
     },
     build: {

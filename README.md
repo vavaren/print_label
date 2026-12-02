@@ -15,7 +15,16 @@ Run these commands in Terminal:
 ```sh
 git clone https://github.com/vavaren/print_label.git
 cd print_label
-cp .env.example .env
+```
+
+Create your local settings file:
+
+- macOS/Linux: `cp .env.example .env`
+- Windows PowerShell: `Copy-Item .env.example .env`
+
+Then install and start:
+
+```sh
 npm ci
 npm start
 ```
@@ -23,9 +32,9 @@ npm start
 Edit `.env` before starting if you need to change the printer names or network
 settings. The file is local and ignored by Git.
 
-`npm start` builds the frontend and starts the web server on port `63425`. Keep
+`npm start` builds the frontend and starts the web server on port `55000`. Keep
 the terminal open while the app is running. On the same computer, open
-<http://127.0.0.1:63425/>.
+<http://127.0.0.1:55000/>.
 
 ## Access from another device on your private network
 
@@ -34,29 +43,35 @@ network interfaces. `0.0.0.0` is a bind address, not an address to enter in a
 browser. `127.0.0.1` is loopback-only and is only reachable from the same
 computer.
 
-On macOS, get the computer's Wi-Fi address with:
+Find the server computer's private IPv4 address:
 
-```sh
-ipconfig getifaddr en0
-```
+- **Windows:** Run `ipconfig` in PowerShell or Command Prompt. Under the active
+  Wi-Fi or Ethernet adapter, use its **IPv4 Address** (not the Default Gateway).
+- **macOS:** Run `ipconfig getifaddr en0` in Terminal for Wi-Fi.
+- **Linux:** Run `hostname -I` and use the address for the active private
+  network interface.
 
-To get the Mac's local network name:
+On macOS, you can also get the local network name:
 
 ```sh
 scutil --get LocalHostName
 ```
 
-Then open `http://<that-address>:63425/` from a device on the same private
-network. You can also try `http://<LocalHostName>.local:63425/` if the other
-device supports local network name discovery. If the computer's address
-changes, use a DHCP reservation in the router. Allow incoming TCP traffic on
-port `63425` on the private network; do not expose this service directly to
-the public internet.
+Then open `http://<IPv4-address>:55000/` from another device on the same
+private network. On macOS, you can also try
+`http://<LocalHostName>.local:55000/` if the other device supports local
+network name discovery. If the computer's address changes, use a DHCP
+reservation in the router.
 
-Change `HOST` or `PORT` in `.env` to configure the bind address or port. Use
-`HOST=<computer-private-IP>` to listen only on one interface. Clients still
-open the computer's private IP or network name, followed by the configured
-port. Do not set `HOST=127.0.0.1` if other devices need access.
+On Windows, allow incoming TCP traffic on port `55000` for the **Private**
+network profile in Windows Defender Firewall. Do not expose this service
+directly to the public internet.
+
+Change `HOST` or `PORT` in `.env` to configure the bind address or port. The
+default port is `55000`. Set `HOST=<computer-private-IP>` to listen only on one
+interface. Clients still open the computer's private IP or network name,
+followed by the configured port. Do not set `HOST=127.0.0.1` if other devices
+need access.
 
 ## DYMO service and printer names
 
@@ -67,7 +82,7 @@ device; the Node server talks to DYMO locally. In that setup, keep
 service address, not the web app's network address.
 
 To see the DYMO service and printer names, start the app and open
-`http://127.0.0.1:63425/diagnostics/printers` on the server computer. Check
+`http://127.0.0.1:55000/diagnostics/printers` on the server computer. Check
 `reachable`, `printers`, and `connectedPrinters`. Set the printer names to the
 exact names reported by DYMO:
 

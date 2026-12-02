@@ -25,7 +25,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 const host = process.env.HOST || '0.0.0.0';
-const port = Number(process.env.PORT || 63425);
+const port = Number(process.env.PORT || 55000);
 
 const DEFAULT_ENDPOINT =
     process.env.DYMO_ENDPOINT || 'https://127.0.0.1:41951';
