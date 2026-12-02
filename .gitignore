@@ -1,6 +1,6 @@
 node_modules
 secrets/*
-*/DS_Store
+.DS_Store
 .env
 .env.*
 !.env.example
