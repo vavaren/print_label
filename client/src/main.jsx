@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { AgGridReact } from 'ag-grid-react';
 import {
     ClientSideRowModelModule,
+    ColumnApiModule,
+    ColumnAutoSizeModule,
     ModuleRegistry,
     RowSelectionModule,
     TextFilterModule,
@@ -14,28 +16,50 @@ import './styles.css';
 
 ModuleRegistry.registerModules([
     ClientSideRowModelModule,
+    ColumnApiModule,
+    ColumnAutoSizeModule,
     RowSelectionModule,
     TextFilterModule,
     TooltipModule,
 ]);
 
-const SEARCH_COLUMNS = [
-    { id: 'search-benamning', label: 'Benämning', header: 'Benämning' },
-    {
-        id: 'search-artikelnummer',
-        label: 'Artikelnummer',
-        header: 'Artikelnummer',
-    },
-    {
-        id: 'search-artikelgrupp',
-        label: 'Artikelgrupp',
-        header: 'Artikelgrupp',
-    },
-    { id: 'search-kortnamn', label: 'Kortnamn', header: 'Kortnamn' },
-    { id: 'search-barcode', label: 'Streckkod', header: 'Streckkod' },
-];
+const COLUMN_WIDTHS_STORAGE_KEY = 'print-label.column-widths';
+
 function getHeaderIndex(headers, name) {
     return headers.findIndex((header) => String(header).trim() === name);
+}
+
+function getSavedColumnWidths() {
+    const savedWidths = window.localStorage.getItem(COLUMN_WIDTHS_STORAGE_KEY);
+    if (!savedWidths) {
+        return {};
+    }
+
+    try {
+        const parsedWidths = JSON.parse(savedWidths);
+        if (
+            !parsedWidths ||
+            typeof parsedWidths !== 'object' ||
+            Array.isArray(parsedWidths)
+        ) {
+            throw new TypeError('Saved column widths must be an object');
+        }
+
+        return Object.fromEntries(
+            Object.entries(parsedWidths).filter(
+                ([columnId, width]) =>
+                    /^column_\d+$/.test(columnId) &&
+                    Number.isFinite(width) &&
+                    width > 0,
+            ),
+        );
+    } catch (error) {
+        console.warn(
+            'Could not parse saved column widths; using auto-sized widths.',
+            error,
+        );
+        return {};
+    }
 }
 
 function getCell(row, headers, name) {
@@ -53,16 +77,21 @@ function toGridRows(rows, headers) {
     });
 }
 
+function getLabelText(html) {
+    return new DOMParser()
+        .parseFromString(html, 'text/html')
+        .body.textContent.trim();
+}
+
 function App() {
     const [headers, setHeaders] = useState([]);
     const [rows, setRows] = useState([]);
     const [loadError, setLoadError] = useState('');
-    const [query, setQuery] = useState('');
-    const [selectedSearchColumns, setSelectedSearchColumns] = useState({});
-    const [barcodeReading, setBarcodeReading] = useState(false);
+    const [articleRegisterLoaded, setArticleRegisterLoaded] = useState(false);
     const [status, setStatus] = useState('');
     const [statusIsError, setStatusIsError] = useState(false);
     const [printing, setPrinting] = useState(false);
+    const [printOutcome, setPrintOutcome] = useState('');
     const [previewImage, setPreviewImage] = useState('');
     const [form, setForm] = useState({
         editorHtml: '<p></p>',
@@ -73,8 +102,8 @@ function App() {
     });
     const quillContainerRef = useRef(null);
     const quillRef = useRef(null);
-    const barcodeBufferRef = useRef('');
-    const barcodeTimeoutRef = useRef(null);
+    const initialColumnSizingDoneRef = useRef(false);
+    const printOutcomeTimeoutRef = useRef(null);
 
     const updateForm = useCallback((key, value) => {
         setForm((current) => ({ ...current, [key]: value }));
@@ -85,35 +114,28 @@ function App() {
         setStatusIsError(isError);
     }, []);
 
+    const showPrintOutcome = useCallback((outcome) => {
+        clearTimeout(printOutcomeTimeoutRef.current);
+        setPrintOutcome(outcome);
+        printOutcomeTimeoutRef.current = setTimeout(
+            () => setPrintOutcome(''),
+            2000,
+        );
+    }, []);
+
+    useEffect(
+        () => () => clearTimeout(printOutcomeTimeoutRef.current),
+        [],
+    );
+
     const gridRows = useMemo(() => toGridRows(rows, headers), [headers, rows]);
     const patternNames = useMemo(
         () => getPatternNames(headers, rows),
         [headers, rows],
     );
-
-    const visibleRows = useMemo(() => {
-        const normalizedQuery = query.trim().toLocaleLowerCase();
-        if (!normalizedQuery) {
-            return gridRows;
-        }
-
-        const selectedHeaders = SEARCH_COLUMNS.filter(
-            ({ id }) => selectedSearchColumns[id],
-        ).map(({ header }) => getHeaderIndex(headers, header));
-        const columnIndices = selectedHeaders.filter((index) => index !== -1);
-
-        return gridRows.filter((row) => {
-            const values =
-                columnIndices.length > 0
-                    ? columnIndices.map((index) => row[`column_${index}`])
-                    : headers.map((_, index) => row[`column_${index}`]);
-            return values.some((value) =>
-                String(value ?? '')
-                    .toLocaleLowerCase()
-                    .includes(normalizedQuery),
-            );
-        });
-    }, [gridRows, headers, query, selectedSearchColumns]);
+    const hasLabelContent = Boolean(
+        getLabelText(form.editorHtml) || form.barcode.trim(),
+    );
 
     const columnDefs = useMemo(
         () => [
@@ -133,8 +155,8 @@ function App() {
             ...headers.map((header, index) => ({
                 headerName: String(header || `Kolumn ${index + 1}`),
                 field: `column_${index}`,
-                minWidth: 130,
-                filter: true,
+                minWidth: 80,
+                filter: 'agTextColumnFilter',
                 tooltipField: `column_${index}`,
             })),
         ],
@@ -142,12 +164,76 @@ function App() {
     );
     const defaultColDef = useMemo(
         () => ({
-            flex: 1,
-            minWidth: 130,
+            minWidth: 80,
             resizable: true,
             sortable: true,
+            cellDataType: false,
+            floatingFilter: true,
+            suppressFloatingFilterButton: true,
         }),
         [],
+    );
+
+    const handleRowDataUpdated = useCallback(
+        ({ api }) => {
+            if (
+                initialColumnSizingDoneRef.current ||
+                rows.length === 0
+            ) {
+                return;
+            }
+
+            initialColumnSizingDoneRef.current = true;
+            const columnIds = headers.map((_, index) => `column_${index}`);
+            const savedWidths = getSavedColumnWidths();
+            const currentColumnIds = new Set(columnIds);
+            const savedColumnState = Object.entries(savedWidths)
+                .filter(([columnId]) => currentColumnIds.has(columnId))
+                .map(([colId, width]) => ({ colId, width }));
+            if (savedColumnState.length > 0) {
+                const restored = api.applyColumnState({
+                    state: savedColumnState,
+                    applyOrder: false,
+                });
+                if (!restored) {
+                    console.warn('Some saved grid column widths could not be restored.');
+                }
+            }
+
+            const autoSizeColumnIds = columnIds.filter(
+                (columnId) => !Object.hasOwn(savedWidths, columnId),
+            );
+            api.autoSizeColumns(autoSizeColumnIds);
+        },
+        [headers, rows.length],
+    );
+
+    const handleColumnResized = useCallback(
+        ({ api, finished, source }) => {
+            if (!finished || source !== 'uiColumnResized') {
+                return;
+            }
+
+            const widths = Object.fromEntries(
+                api
+                    .getColumnState()
+                    .filter(({ colId }) => /^column_\d+$/.test(colId))
+                    .map(({ colId, width }) => [colId, width]),
+            );
+            try {
+                window.localStorage.setItem(
+                    COLUMN_WIDTHS_STORAGE_KEY,
+                    JSON.stringify(widths),
+                );
+            } catch (error) {
+                console.error('Could not save grid column widths:', error);
+                showStatus(
+                    'Kunde inte spara kolumnbredder i webbläsaren.',
+                    true,
+                );
+            }
+        },
+        [showStatus],
     );
 
     useEffect(() => {
@@ -178,6 +264,7 @@ function App() {
                 if (!cancelled) {
                     setHeaders(data[0]);
                     setRows(data.slice(1));
+                    setArticleRegisterLoaded(true);
                 }
             })
             .catch((error) => {
@@ -207,6 +294,7 @@ function App() {
             },
             placeholder: 'Namn',
         });
+        quill.formatLine(0, quill.getLength(), 'align', 'center', 'silent');
         quill.format('align', 'center');
         quill.on('text-change', () => {
             updateForm('editorHtml', quill.root.innerHTML);
@@ -229,7 +317,10 @@ function App() {
             );
             const barcode = getCell(row, headers, 'Streckkod');
             if (quillRef.current) {
-                quillRef.current.setText(name);
+                const quill = quillRef.current;
+                quill.setText(name);
+                quill.formatLine(0, quill.getLength(), 'align', 'center', 'silent');
+                updateForm('editorHtml', quill.root.innerHTML);
             } else {
                 updateForm('editorHtml', name);
             }
@@ -238,62 +329,13 @@ function App() {
         [headers, patternNames, updateForm],
     );
 
-    const matchScannedBarcode = useCallback(
-        (barcodeData) => {
-            if (barcodeData.length !== 13) {
-                return;
-            }
-            const normalizedBarcode = barcodeData.slice(0, -1);
-            const artnum = normalizedBarcode.slice(-4);
-            const artikelnummerIndex = getHeaderIndex(headers, 'Artikelnummer');
-            const foundRow = gridRows.find((row) => {
-                const artikelnummer = row[`column_${artikelnummerIndex}`];
-                return artikelnummerIndex !== -1 &&
-                    String(artikelnummer).endsWith(artnum);
-            });
-
-            if (!foundRow) {
-                console.warn('No matching row found for scanned barcode:', artnum);
-                return;
-            }
-
-            applyRowToForm(foundRow);
-            updateForm('barcode', normalizedBarcode);
-            setQuery(normalizedBarcode);
-            setSelectedSearchColumns((current) => ({
-                ...current,
-                'search-barcode': true,
-            }));
-        },
-        [applyRowToForm, gridRows, headers, updateForm],
-    );
-
     useEffect(() => {
-        if (!barcodeReading) {
+        if (!hasLabelContent) {
+            setPreviewImage('');
             return undefined;
         }
 
-        const handleKeyDown = (event) => {
-            if (event.key.length !== 1) {
-                return;
-            }
-            barcodeBufferRef.current += event.key;
-            clearTimeout(barcodeTimeoutRef.current);
-            barcodeTimeoutRef.current = setTimeout(() => {
-                matchScannedBarcode(barcodeBufferRef.current);
-                barcodeBufferRef.current = '';
-            }, 50);
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => {
-            document.removeEventListener('keydown', handleKeyDown);
-            clearTimeout(barcodeTimeoutRef.current);
-            barcodeBufferRef.current = '';
-        };
-    }, [barcodeReading, matchScannedBarcode]);
-
-    useEffect(() => {
+        const controller = new AbortController();
         const timeout = setTimeout(() => {
             fetch(
                 `/preview?${new URLSearchParams({
@@ -302,6 +344,7 @@ function App() {
                     label_size: form.size,
                     if_barcode: form.ifBarcode,
                 })}`,
+                { signal: controller.signal },
             )
                 .then(async (response) => {
                     if (!response.ok) {
@@ -317,15 +360,23 @@ function App() {
                     showStatus('');
                 })
                 .catch((error) => {
+                    if (error.name === 'AbortError') {
+                        return;
+                    }
                     console.error('Error fetching label preview:', error);
                     showStatus(error.message, true);
                 });
         }, 300);
-        return () => clearTimeout(timeout);
-    }, [form, showStatus]);
+        return () => {
+            clearTimeout(timeout);
+            controller.abort();
+        };
+    }, [form, hasLabelContent, showStatus]);
 
     const handlePrint = useCallback(() => {
         setPrinting(true);
+        clearTimeout(printOutcomeTimeoutRef.current);
+        setPrintOutcome('');
         showStatus('Skickar utskrift...');
         fetch(
             `/print?${new URLSearchParams({
@@ -344,30 +395,30 @@ function App() {
                     );
                 }
                 showStatus('Utskrift skickad.');
+                showPrintOutcome('success');
             })
             .catch((error) => {
                 console.error('Error sending print job:', error);
                 showStatus(error.message, true);
+                showPrintOutcome('error');
             })
             .finally(() => {
                 setPrinting(false);
                 updateForm('copies', '1');
             });
-    }, [form, showStatus, updateForm]);
+    }, [form, showPrintOutcome, showStatus, updateForm]);
+
+    const printButtonColor =
+        printOutcome === 'success'
+            ? 'bg-green-600 hover:bg-green-700'
+            : printOutcome === 'error'
+              ? 'bg-red-600 hover:bg-red-700'
+              : 'bg-slate-800 hover:bg-slate-700';
 
     return (
         <div className="min-h-full bg-slate-200 text-slate-900">
-            <header className="sticky top-0 z-50 border-b border-slate-700 bg-slate-900 px-4 py-3 text-white">
-                <h1 className="text-lg font-semibold">Etikettutskrift</h1>
-            </header>
-
-            <main className="flex min-h-[calc(100vh-57px)] flex-col md:flex-row">
-                <aside className="w-full flex-shrink-0 overflow-y-auto bg-slate-500 p-5 md:sticky md:top-[57px] md:h-[calc(100vh-57px)] md:w-[30vw] md:p-7">
-                    <BarcodeToggle
-                        enabled={barcodeReading}
-                        onChange={setBarcodeReading}
-                    />
-
+            <main className="flex min-h-screen flex-col md:flex-row">
+                <aside className="w-full flex-shrink-0 overflow-y-auto bg-slate-500 p-5 md:sticky md:top-0 md:h-screen md:w-[30vw] md:p-7">
                     <div
                         id="editor-container"
                         ref={quillContainerRef}
@@ -399,7 +450,7 @@ function App() {
                         <select
                             id="input-size"
                             aria-label="Etikettstorlek"
-                            className="mb-2 rounded border bg-white p-2"
+                            className="mb-2 rounded border bg-white p-2 text-center"
                             value={form.size}
                             onChange={(event) => updateForm('size', event.target.value)}
                         >
@@ -409,7 +460,7 @@ function App() {
                         <select
                             id="if-barcode"
                             aria-label="Streckkod på etiketten"
-                            className="mb-2 rounded border bg-white p-2"
+                            className="mb-2 rounded border bg-white p-2 text-center"
                             value={form.ifBarcode}
                             onChange={(event) =>
                                 updateForm('ifBarcode', event.target.value)
@@ -422,12 +473,14 @@ function App() {
                     <button
                         id="print-button"
                         type="button"
-                        disabled={printing}
+                        disabled={printing || !hasLabelContent}
                         onClick={handlePrint}
                         className={`mb-2 w-full rounded p-2 text-white ${
                             printing
                                 ? 'cursor-wait bg-slate-700'
-                                : 'bg-slate-800 hover:bg-slate-700'
+                                : hasLabelContent
+                                  ? printButtonColor
+                                  : 'cursor-not-allowed bg-slate-400'
                         }`}
                     >
                         {printing ? 'Skickar...' : 'Skriv ut'}
@@ -451,20 +504,9 @@ function App() {
                             {status}
                         </p>
                     )}
-                    <SearchControls
-                        query={query}
-                        onQueryChange={setQuery}
-                        selectedColumns={selectedSearchColumns}
-                        onColumnChange={(id, checked) =>
-                            setSelectedSearchColumns((current) => ({
-                                ...current,
-                                [id]: checked,
-                            }))
-                        }
-                    />
                 </aside>
 
-                <section className="min-w-0 flex-1 overflow-auto p-3 md:h-[calc(100vh-57px)]">
+                <section className="min-w-0 flex-1 overflow-auto p-3 md:h-screen">
                     {loadError && (
                         <p role="alert" className="mb-2 rounded bg-red-100 p-3 text-red-800">
                             {loadError}
@@ -473,16 +515,26 @@ function App() {
                     <div className="grid-shell">
                         <AgGridReact
                             theme={themeQuartz}
-                            rowData={visibleRows}
+                            rowData={gridRows}
                             columnDefs={columnDefs}
                             defaultColDef={defaultColDef}
-                            rowSelection={{ mode: 'singleRow' }}
+                            rowSelection={{
+                                mode: 'singleRow',
+                                checkboxes: false,
+                                enableClickSelection: true,
+                            }}
+                            headerHeight={40}
+                            floatingFiltersHeight={34}
+                            rowHeight={36}
+                            suppressColumnVirtualisation
                             getRowId={({ data }) => data.id}
-                            onRowDoubleClicked={({ data }) => applyRowToForm(data)}
+                            onRowClicked={({ data }) => applyRowToForm(data)}
+                            onRowDataUpdated={handleRowDataUpdated}
+                            onColumnResized={handleColumnResized}
                             overlayNoRowsTemplate={
                                 loadError
                                     ? `<span class="ag-overlay-no-rows-center">${loadError}</span>`
-                                    : query
+                                    : articleRegisterLoaded
                                     ? '<span class="ag-overlay-no-rows-center">Inga resultat</span>'
                                     : '<span class="ag-overlay-no-rows-center">Laddar artikelregister...</span>'
                             }
@@ -491,69 +543,6 @@ function App() {
                     </div>
                 </section>
             </main>
-        </div>
-    );
-}
-
-function BarcodeToggle({ enabled, onChange }) {
-    return (
-        <div className="mb-2 inline-flex items-center rounded border border-slate-300 bg-slate-100 px-2 py-1">
-            <label
-                htmlFor="barcode-reading"
-                className="flex cursor-pointer items-center"
-            >
-                <input
-                    type="checkbox"
-                    id="barcode-reading"
-                    className="sr-only peer"
-                    checked={enabled}
-                    onChange={(event) => onChange(event.target.checked)}
-                />
-                <span className="relative mr-2 inline-block h-6 w-10 rounded-full bg-gray-300 transition peer-checked:bg-green-400">
-                    <span className="absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
-                </span>
-                <span className="text-gray-700">Streckkodsläsning</span>
-            </label>
-        </div>
-    );
-}
-
-function SearchControls({
-    query,
-    onQueryChange,
-    selectedColumns,
-    onColumnChange,
-}) {
-    return (
-        <div id="search-container" className="mb-4 mt-4 rounded bg-slate-200 p-3">
-            <input
-                id="global-search"
-                type="search"
-                placeholder="Sök..."
-                aria-label="Sök i artikelregistret"
-                className="mb-2 w-full rounded border p-2"
-                value={query}
-                onChange={(event) => onQueryChange(event.target.value)}
-            />
-            <div className="flex flex-wrap gap-1">
-                {SEARCH_COLUMNS.map(({ id, label }) => (
-                    <label
-                        key={id}
-                        htmlFor={id}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded bg-white px-2 py-2 text-sm"
-                    >
-                        <input
-                            id={id}
-                            type="checkbox"
-                            checked={Boolean(selectedColumns[id])}
-                            onChange={(event) =>
-                                onColumnChange(id, event.target.checked)
-                            }
-                        />
-                        <span>{label}</span>
-                    </label>
-                ))}
-            </div>
         </div>
     );
 }

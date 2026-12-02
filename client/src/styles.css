@@ -18,16 +18,21 @@ body {
     height: 100%;
 }
 
-.quill-editor .ql-toolbar {
+.ql-toolbar.ql-snow {
+    background-color: #d1d5db;
+    border-color: #9ca3af;
     border-radius: 0.25rem 0.25rem 0 0;
 }
 
-.quill-editor .ql-container {
-    min-height: 10vh;
+.quill-editor.ql-container {
+    height: 120px;
+    min-height: 120px;
     border-radius: 0 0 0.25rem 0.25rem;
     font-family: inherit;
 }
 
 .quill-editor .ql-editor {
+    max-height: 120px;
+    overflow-y: auto;
     text-align: center;
 }

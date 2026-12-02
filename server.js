@@ -7,24 +7,34 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseHTMLToXML } from './scripts/parse-html-to-xml.js';
 import { readLabelFile } from './scripts/read-label-file.js';
+import {
+    assertDymoPrinterConnected,
+    NoConnectedDymoPrinterError,
+    parseDymoPrinters,
+} from './scripts/dymo-printers.js';
 import fs from 'fs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const envFilePath = path.join(__dirname, '.env');
+if (fs.existsSync(envFilePath)) {
+    process.loadEnvFile(envFilePath);
+}
 
 const app = express();
 app.use(cors());
 app.use(express.json());
-const port = 63425;
+const host = process.env.HOST || '0.0.0.0';
+const port = Number(process.env.PORT || 63425);
 
 const DEFAULT_ENDPOINT =
     process.env.DYMO_ENDPOINT || 'https://127.0.0.1:41951';
 const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_RETRIES = 1;
 const PRINTERS = {
-    liten: 'DYMO Etikett 1',
-    stor: 'DYMO Etikett 2',
+    liten: process.env.DYMO_PRINTER_SMALL || 'DYMO Etikett 1',
+    stor: process.env.DYMO_PRINTER_LARGE || 'DYMO Etikett 2',
 };
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 app.use(express.static(path.join(__dirname, './public')));
 
@@ -55,22 +65,6 @@ function resolveLabelTemplatePath(route, labelSize, ifBarcode) {
     return path.join(__dirname, 'labels', `${labelSize}-${ifBarcode}.label`);
 }
 
-function parsePrinterNames(rawData) {
-    if (typeof rawData !== 'string') {
-        return [];
-    }
-
-    const names = [];
-    const regex = /<Name>(.*?)<\/Name>/gi;
-    let match = null;
-
-    while ((match = regex.exec(rawData)) !== null) {
-        names.push(match[1]);
-    }
-
-    return [...new Set(names)];
-}
-
 async function fetchDymoStatus(endpoint, timeoutMs = 1500) {
     const agent = new https.Agent({ rejectUnauthorized: false });
     const response = await axios.get(
@@ -93,9 +87,14 @@ async function fetchDymoPrinters(endpoint, timeoutMs = 1500) {
         },
     );
 
+    const printers = await parseDymoPrinters(response.data);
     return {
         raw: response.data,
-        names: parsePrinterNames(response.data),
+        printers,
+        names: [...new Set(printers.map(({ name }) => name))],
+        connectedNames: printers
+            .filter(({ isConnected }) => isConnected)
+            .map(({ name }) => name),
     };
 }
 
@@ -105,6 +104,7 @@ async function collectPrinterDebug() {
         reachable: false,
         statusConnected: null,
         printers: [],
+        connectedPrinters: [],
         rawPrintersResponse: null,
         error: null,
     };
@@ -121,6 +121,7 @@ async function collectPrinterDebug() {
             DEFAULT_TIMEOUT_MS,
         );
         result.printers = printerInfo.names;
+        result.connectedPrinters = printerInfo.connectedNames;
         result.rawPrintersResponse = printerInfo.raw;
         return result;
     } catch (error) {
@@ -194,6 +195,12 @@ async function previewLabel(reqData, payloadBuilder) {
 
 async function printLabel(reqData, payloadBuilder) {
     const route = resolveRoute(reqData);
+    const printerInfo = await fetchDymoPrinters(
+        route.endpoint,
+        route.timeoutMs,
+    );
+    assertDymoPrinterConnected(printerInfo.printers);
+
     const payload = payloadBuilder();
     const copies = reqData.copies || 1;
     const labelXml = await labelStringManipulation(
@@ -230,6 +237,10 @@ app.get('/print', async (req, res) => {
         await printLabel(req.query, () => buildClassicPayload(req.query));
         res.sendStatus(200);
     } catch (error) {
+        if (error instanceof NoConnectedDymoPrinterError) {
+            res.status(503).send(error.message);
+            return;
+        }
         res.status(500).json({ error: error.message });
     }
 });
@@ -253,7 +264,7 @@ app.get('/diagnostics/printers', async (req, res) => {
     }
 });
 
-app.listen(port, '0.0.0.0', () => {
-    console.log(`Server listening at http://0.0.0.0:${port}`);
+app.listen(port, host, () => {
+    console.log(`Server listening at http://${host}:${port}`);
     console.log(`DYMO endpoint: ${DEFAULT_ENDPOINT}`);
 });
