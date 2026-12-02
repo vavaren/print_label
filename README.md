@@ -1,88 +1,27 @@
 # Print Label
 
-This app now supports two printer modes from the same web UI:
-
-- Room A: two USB DYMO 450 printers
-- Room B: DYMO 550 over network
-
-It also includes two UI pages:
-
-- Classic page: `/index.html` (existing flow)
-- Structured page: `/structured.html` (same table/search/preview layout as classic, but structured fields: name, artnum, num_meters, width)
+The app has one React and Tailwind interface with an AG Grid Community spreadsheet (MIT-licensed). Double-click an article to fill the label editor and barcode, or enter label content manually.
 
 ## Start
 
-1. Install dependencies:
-    - `npm install`
-2. Start server:
-    - `npm run start`
-3. Open:
-    - `http://<server-ip>:63425/index.html`
+1. Install dependencies with `npm install`.
+2. Run `npm start` to build the frontend and start the server.
+3. Open `http://<server-ip>:63425/`.
 
-## Room Configuration
+For frontend development, start the backend with `npm start`, then run `npm run dev` in a second terminal.
 
-Edit `secrets/network.json`.
+## Tests
 
-Example schema:
+Run `npm test`. Pattern-name extraction is tested against the workbook copy in `tests/fixtures/`.
 
-```
-{
-	"ip-adress": "192.168.88.181",
-	"activeRoom": "roomA",
-	"roomA": {
-		"label": "Room A (USB 450)",
-		"protocol": "dymo-http",
-		"endpoint": "https://127.0.0.1:41951",
-		"timeoutMs": 3000,
-		"retries": 1,
-		"printers": {
-			"liten": { "name": "DYMO Etikett 1", "templatePrefix": "legacy" },
-			"stor": { "name": "DYMO Etikett 2", "templatePrefix": "legacy" }
-		}
-	},
-	"roomB": {
-		"label": "Room B (Network 550)",
-		"protocol": "auto",
-		"endpoint": "https://192.168.88.181:41951",
-		"timeoutMs": 3000,
-		"retries": 2,
-		"printerName": "DYMO 550 5XL",
-		"printers": {
-			"liten": { "name": "DYMO 550 5XL", "templatePrefix": "legacy" },
-			"stor": { "name": "DYMO 550 5XL", "templatePrefix": "legacy" }
-		}
-	}
-}
-```
+## Printer
 
-Notes:
+The small and large label sizes use the DYMO printers named `DYMO Etikett 1` and `DYMO Etikett 2`. The DYMO service endpoint defaults to `https://127.0.0.1:41951`; override it with the `DYMO_ENDPOINT` environment variable if needed.
 
-- Keep `ip-adress` for backward compatibility.
-- For roomB protocol, use `auto` to probe `dymo-http` then `raw` at startup.
-- If your printer uses a different network protocol/path, set roomB explicitly.
+## API
 
-## API Endpoints
+- `GET /print` sends a label to the printer.
+- `GET /preview` renders a label preview.
+- `GET /diagnostics/printers` checks the DYMO service and lists available printers.
 
-- `GET /print` classic print
-- `GET /preview` classic preview
-- `POST /print-structured` structured print
-- `POST /preview-structured` structured preview
-- `GET /config/rooms` room config + probe status
-- `POST /config/room` set active room
-- `GET /diagnostics` server diagnostics
-- `GET /diagnostics/printers/local` local DYMO status + printer list
-- `GET /diagnostics/printers/rooms` status + printers for all configured rooms
-- `GET /diagnostics/printers?room=roomA` status + printers for one room
-
-## Templates
-
-- Existing templates are in `labels/` and are used as fallback.
-- You can add room/model-specific templates under `labels/<templatePrefix>/`.
-    - Example: `labels/legacy/stor-true.label`
-
-## Behavior
-
-- Room selection is controlled in the top navbar.
-- Room choice is saved in browser local storage.
-- Room B failures are isolated so Room A printing can still work.
-- Structured mode is always routed to Room B (550), regardless of selected classic room.
+Label templates are loaded from `labels/`, with `labels/legacy/` used as a fallback.

@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+    min-height: 100%;
+    height: 100%;
+}
+
+body {
+    margin: 0;
+}
+
+.grid-shell {
+    min-height: 320px;
+    height: 100%;
+}
+
+.quill-editor .ql-toolbar {
+    border-radius: 0.25rem 0.25rem 0 0;
+}
+
+.quill-editor .ql-container {
+    min-height: 10vh;
+    border-radius: 0 0 0.25rem 0.25rem;
+    font-family: inherit;
+}
+
+.quill-editor .ql-editor {
+    text-align: center;
+}
