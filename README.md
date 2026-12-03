@@ -29,6 +29,9 @@ npm ci
 npm start
 ```
 
+On Windows, run `start-server.bat` from File Explorer or Command Prompt. On
+macOS or Linux, run `./start-server.sh`.
+
 Edit `.env` before starting if you need to change the printer names or network
 settings. The file is local and ignored by Git.
 
