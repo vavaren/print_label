@@ -248,7 +248,24 @@ async function printLabel(reqData, payloadBuilder) {
     };
 
     const formattedData = querystring.stringify(info);
-    return sendWithRetries(route, 'PrintLabel', formattedData);
+    try {
+        return await sendWithRetries(route, 'PrintLabel', formattedData);
+    } catch (error) {
+        const template = path.basename(resolveLabelTemplatePath(route, route.size, reqData.if_barcode));
+        const media = labelXml.match(/<Id>([^<]+)<\/Id>/)?.[1] ?? 'okänt';
+        const barcode = reqData.if_barcode === 'true'
+            ? `Ean13 (${String(reqData.barcode ?? '').length} tecken angivna)`
+            : 'av';
+        const details = [
+            error.message,
+            `Alias: ${reqData.label_size} | Skrivare: ${route.printerName}`,
+            `DYMO-tjänst: ${route.endpoint}`,
+            `Mall: ${template} | Media-ID: ${media}`,
+            `Kopior: ${copies} | Streckkod: ${barcode}`,
+        ].join('\n');
+        console.error(details);
+        throw new Error(details, { cause: error });
+    }
 }
 
 function buildClassicPayload(reqData) {

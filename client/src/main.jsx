@@ -515,7 +515,7 @@ function App() {
                         <p
                             id="status-text"
                             role="status"
-                            className={`mb-2 text-sm ${
+                            className={`mb-2 whitespace-pre-wrap break-words text-sm ${
                                 statusIsError ? 'text-red-100' : 'text-slate-100'
                             }`}
                         >
