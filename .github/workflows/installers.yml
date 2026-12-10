@@ -25,18 +25,18 @@ jobs:
         include:
           - runner: windows-2022
             platform: win-x64
-          - runner: macos-15
+          - runner: macos-26
             platform: osx-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
       - run: python -m pip install -r packaging/requirements.txt
@@ -55,7 +55,7 @@ jobs:
           }
           $node = (Get-Command node).Source
           python packaging/build_installer.py $version --node $node
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Installer-${{ matrix.platform }}
           path: installers/
@@ -68,8 +68,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           pattern: Installer-*
           path: build
@@ -85,7 +85,7 @@ jobs:
           cp build/Installer-*/releases.*.json build/Installer-*/*.nupkg release/
           cp packaging/bootstrap/Installera-Print-Label.cmd bootstrap/
           (cd bootstrap && zip ../release/Installera-Print-Label.zip Installera-Print-Label.cmd)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Public-release
           path: release/
