@@ -8,4 +8,4 @@
 
 Standardporten är 63425. Windows-appen har autostart vid inloggning och kan skapa en Chrome-genväg. I DYMO-panelen kan du söka efter skrivare och köra diagnostik. Produktlistan valideras vid import.
 
-Vid ett avvisat DYMO-utskriftsjobb visas tjänstens svar och jobbets skrivare, DYMO-adress, mallfil, media-ID, antal kopior och streckkodsläge i webbappen och i serverloggen. Informationen hjälper till att utreda till exempel HTTP 400 från en enskild skrivare.
+Den lilla 11355-mallen med streckkod använder åter XML-formatet från januari 2025. Om DYMO avvisar förhandsvisningen jämför diagnostiken originalmallen och den bearbetade XML:en, med och utan valt skrivarnamn. Testet skriver inte ut etiketter.

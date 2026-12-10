@@ -142,7 +142,7 @@ class DymoPanel(ttk.LabelFrame):
                         [str(node), str(self.resources / "server.js"), "--diagnose-labels"],
                         input=json.dumps({"endpoint": endpoint, "routes": routes}),
                         capture_output=True, encoding="utf-8", errors="replace",
-                        timeout=8 + 7 * len(routes),
+                        timeout=8 + 13 * len(routes),
                         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                     )
                     checks.extend(process.stdout.splitlines())

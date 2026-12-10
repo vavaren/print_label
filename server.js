@@ -330,16 +330,38 @@ async function diagnoseLabels({ endpoint, routes }) {
             }
             const media = labelXml.match(/<Id>([^<]+)<\/Id>/)?.[1];
             try {
-                const image = await sendPrintOperation(route, 'RenderLabel', querystring.stringify({
-                    printerName: printer, labelXml, renderParamsXml: '', labelSetXml: '',
-                }));
+                const image = await renderDiagnosticLabel(route, labelXml, printer);
                 if (!image) throw new Error('DYMO returnerade en tom förhandsvisning.');
                 console.log(`${context}: XML och förhandsvisning OK${media ? ` (${media})` : ''}`);
             } catch (error) {
                 console.log(`${context}: XML OK${media ? ` (${media})` : ''}, förhandsvisning misslyckades – ${error.message}`);
+                await compareDiagnosticRenders(route, template, labelXml);
             }
         }
     }
+}
+
+function renderDiagnosticLabel(route, labelXml, printerName) {
+    return sendPrintOperation(route, 'RenderLabel', querystring.stringify({
+        printerName, labelXml, renderParamsXml: '', labelSetXml: '',
+    }));
+}
+
+async function compareDiagnosticRenders(route, template, labelXml) {
+    const cases = [
+        ['Genererad XML utan vald skrivare', () => labelXml, ''],
+        ['Oförändrad mall med vald skrivare', () => fs.readFileSync(template, 'utf8'), route.printerName],
+        ['Oförändrad mall utan vald skrivare', () => fs.readFileSync(template, 'utf8'), ''],
+    ];
+    const results = await Promise.all(cases.map(async ([name, readXml, printerName]) => {
+        try {
+            const image = await renderDiagnosticLabel(route, readXml(), printerName);
+            return `${name}: ${image ? 'OK' : 'tomt svar'}`;
+        } catch (error) {
+            return `${name}: ${error.message}`;
+        }
+    }));
+    for (const result of results) console.log(`  ${result}`);
 }
 
 if (process.argv[2] === '--diagnose-labels') {
