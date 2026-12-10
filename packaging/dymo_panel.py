@@ -2,10 +2,13 @@
 
 import json
 import ssl
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import Future
 from threading import Thread
 from tkinter import StringVar, Toplevel, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
@@ -37,8 +40,9 @@ def _probe(endpoint):
 
 
 class DymoPanel(ttk.LabelFrame):
-    def __init__(self, parent):
+    def __init__(self, parent, resources):
         super().__init__(parent, text="DYMO", padding=12)
+        self.resources = resources
         self.endpoint = StringVar()
         ttk.Label(self, text="DYMO-adress").grid(row=0, column=0, sticky="w")
         ttk.Entry(self, textvariable=self.endpoint).grid(row=0, column=1, sticky="ew")
@@ -122,13 +126,29 @@ class DymoPanel(ttk.LabelFrame):
         dialog.transient(self.winfo_toplevel())
         summary = StringVar(dialog, "Frågar DYMO Connect efter skrivare, inklusive USB-anslutna …")
         ttk.Label(dialog, textvariable=summary, justify="left", wraplength=560, padding=12).pack(anchor="w")
+        if not discover:
+            report = ScrolledText(dialog, width=76, height=20, wrap="word", state="disabled")
+            report.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         endpoint = self.endpoint.get().strip()
         routes = self.routes()
         result = Future()
 
         def run():
             try:
-                result.set_result(_probe(endpoint))
+                checks, printers = _probe(endpoint)
+                if not discover and routes:
+                    node = self.resources / ("node.exe" if sys.platform == "win32" else "node")
+                    process = subprocess.run(
+                        [str(node), str(self.resources / "server.js"), "--diagnose-labels"],
+                        input=json.dumps({"endpoint": endpoint, "routes": routes}),
+                        capture_output=True, encoding="utf-8", errors="replace",
+                        timeout=8 + 7 * len(routes),
+                        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                    )
+                    checks.extend(process.stdout.splitlines())
+                    if process.returncode:
+                        checks.append(process.stderr.strip() or "Malltestet kunde inte köras.")
+                result.set_result((checks, printers))
             except Exception as error:
                 result.set_result(([str(error)], {}))
 
@@ -142,7 +162,13 @@ class DymoPanel(ttk.LabelFrame):
                     name = route["printer"]
                     status = "ansluten" if printers.get(name) else "frånkopplad" if name in printers else "hittades inte"
                     checks.append(f"{route['alias']} → {name}: {status}")
-            summary.set("\n".join(checks))
+            if not discover:
+                summary.set("Testar etikettmallar med DYMO:s förhandsvisning. Ingen etikett skrivs ut.")
+                report.configure(state="normal")
+                report.insert("end", "\n".join(checks))
+                report.configure(state="disabled")
+            else:
+                summary.set("\n".join(checks))
             if discover and printers:
                 selected = StringVar(dialog, next(iter(printers)))
                 ttk.Combobox(dialog, textvariable=selected, values=list(printers), state="readonly").pack(padx=12)

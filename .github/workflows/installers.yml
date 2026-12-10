@@ -54,7 +54,7 @@ jobs:
             $version = $env:GITHUB_REF_NAME.Substring(1)
           }
           $node = (Get-Command node).Source
-          python packaging/build_installer.py $version --node $node
+          python packaging/build_installer.py $version --node $node --test-update
       - uses: actions/upload-artifact@v6
         with:
           name: Installer-${{ matrix.platform }}

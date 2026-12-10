@@ -173,8 +173,15 @@ async function sendPrintOperation(route, operation, payload) {
             },
             httpsAgent: agent,
             timeout: route.timeoutMs,
+            validateStatus: () => true,
         },
     );
+    if (response.status < 200 || response.status >= 300) {
+        const detail = (typeof response.data === 'string'
+            ? response.data
+            : JSON.stringify(response.data) ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+        throw new Error(`DYMO ${operation} (${route.printerName}), HTTP ${response.status}${detail ? ` – ${detail}` : ''}`);
+    }
     return response.data;
 }
 
@@ -261,7 +268,7 @@ app.get('/print', async (req, res) => {
             res.status(503).send(error.message);
             return;
         }
-        res.status(500).json({ error: error.message });
+        res.status(500).type('text').send(error.message);
     }
 });
 
@@ -272,7 +279,7 @@ app.get('/preview', async (req, res) => {
         );
         res.send(label);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        res.status(500).type('text').send(error.message);
     }
 });
 
@@ -284,7 +291,45 @@ app.get('/diagnostics/printers', async (req, res) => {
     }
 });
 
-app.listen(port, host, () => {
-    console.log(`Server listening at http://${host}:${port}`);
-    console.log(`DYMO endpoint: ${DEFAULT_ENDPOINT}`);
-});
+async function diagnoseLabels({ endpoint, routes }) {
+    const payload = buildClassicPayload({ text: '<p>Print Label diagnostik</p>' });
+    for (const { alias, printer, size } of routes) {
+        const route = {
+            endpoint: endpoint.replace(/\/$/, ''),
+            printerName: printer,
+            timeoutMs: DEFAULT_TIMEOUT_MS,
+            templatePrefix: 'legacy',
+        };
+        for (const withBarcode of ['false', 'true']) {
+            const template = resolveLabelTemplatePath(route, size, withBarcode);
+            const context = `${alias} → ${printer} · ${path.basename(template)}`;
+            let labelXml;
+            try {
+                labelXml = await labelStringManipulation(route, size, withBarcode, payload.xml,
+                    payload.alignment, '1234567890128');
+            } catch (error) {
+                console.log(`${context}: mallfel – ${error.message}`);
+                continue;
+            }
+            const media = labelXml.match(/<Id>([^<]+)<\/Id>/)?.[1];
+            try {
+                const image = await sendPrintOperation(route, 'RenderLabel', querystring.stringify({
+                    printerName: printer, labelXml, renderParamsXml: '', labelSetXml: '',
+                }));
+                if (!image) throw new Error('DYMO returnerade en tom förhandsvisning.');
+                console.log(`${context}: XML och förhandsvisning OK${media ? ` (${media})` : ''}`);
+            } catch (error) {
+                console.log(`${context}: XML OK${media ? ` (${media})` : ''}, förhandsvisning misslyckades – ${error.message}`);
+            }
+        }
+    }
+}
+
+if (process.argv[2] === '--diagnose-labels') {
+    await diagnoseLabels(JSON.parse(fs.readFileSync(0, 'utf8')));
+} else {
+    app.listen(port, host, () => {
+        console.log(`Server listening at http://${host}:${port}`);
+        console.log(`DYMO endpoint: ${DEFAULT_ENDPOINT}`);
+    });
+}

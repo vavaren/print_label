@@ -10,10 +10,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+from verify_windows_update import verify_windows_update
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(version, vpk, output, node_binary):
+def build(version, vpk, output, node_binary, test_update):
     is_macos = sys.platform == "darwin" and platform.machine() == "arm64"
     if sys.platform != "win32" and not is_macos:
         raise SystemExit("Bygg på Windows x64 eller macOS med Apple Silicon.")
@@ -47,6 +49,8 @@ def build(version, vpk, output, node_binary):
             "--mainExe", "PrintLabel" if is_macos else "PrintLabel.exe", "--runtime", runtime, "--channel", runtime,
             "--outputDir", str(output),
         ], check=True)
+        if test_update and not is_macos:
+            verify_windows_update(vpk, dist / "PrintLabel", output, work, version)
 
 
 def _stage_application(destination, node, node_name):
@@ -66,11 +70,12 @@ def main():
     parser.add_argument("version")
     parser.add_argument("--vpk", default="vpk")
     parser.add_argument("--node", type=Path)
+    parser.add_argument("--test-update", action="store_true")
     parser.add_argument("--output", type=Path, default=ROOT / "installers")
     options = parser.parse_args()
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", options.version):
         parser.error("Ange version som MAJOR.MINOR.PATCH, till exempel 0.1.0.")
-    build(options.version, options.vpk, options.output.resolve(), options.node)
+    build(options.version, options.vpk, options.output.resolve(), options.node, options.test_update)
 
 
 if __name__ == "__main__":

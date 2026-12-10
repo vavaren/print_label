@@ -15,10 +15,13 @@ def find_update(url, events):
         events.put(("idle", "Stoppad"))
 
 
-def install_update(manager, update, events):
+def install_update(manager, update, events, restart_args=None):
     try:
         manager.download_updates(update)
-        manager.apply_updates_and_restart(update)
+        if restart_args is None:
+            manager.apply_updates_and_restart(update)
+        else:
+            manager.apply_updates_and_restart_with_args(update, restart_args)
     except Exception as error:
         events.put(("error", f"Kunde inte installera uppdateringen.\n\n{error}"))
         events.put(("idle", "Stoppad"))

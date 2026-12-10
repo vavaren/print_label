@@ -39,11 +39,14 @@ class PrintLabelDesktop:
 
     def _build_view(self):
         self.root.title("Print Label")
-        self.root.geometry("680x580")
-        self.root.minsize(620, 540)
+        self.root.geometry("740x650")
         main = ttk.Frame(self.root, padding=20)
         main.pack(fill="both", expand=True)
-        ttk.Label(main, text="Print Label", font=("TkDefaultFont", 20, "bold")).pack(anchor="w")
+        heading = ttk.Frame(main)
+        heading.pack(fill="x")
+        ttk.Label(heading, text="Print Label", font=("TkDefaultFont", 20, "bold")).pack(side="left")
+        self.update_button = ttk.Button(heading, text="Sök efter uppdatering", command=self.check_for_update)
+        self.update_button.pack(side="right")
         self.status = StringVar(value="Stoppad")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(3, 10))
         buttons = ttk.Frame(main)
@@ -65,7 +68,7 @@ class PrintLabelDesktop:
         browse.grid(row=len(fields), column=2, padx=(8, 0))
         self.controls.append(browse)
         settings.columnconfigure(1, weight=1)
-        self.dymo = DymoPanel(main)
+        self.dymo = DymoPanel(main, self.resources)
         self.dymo.pack(fill="x", pady=(12, 0))
         if sys.platform == "win32":
             windows = ttk.LabelFrame(main, text="Windows", padding=8)
@@ -80,8 +83,8 @@ class PrintLabelDesktop:
         self.save_button.pack(side="left")
         self.controls.append(self.save_button)
         ttk.Button(actions, text="Öppna datamapp", command=self.open_data_directory).pack(side="left", padx=6)
-        self.update_button = ttk.Button(actions, text="Sök efter uppdatering", command=self.check_for_update)
-        self.update_button.pack(side="right")
+        self.root.update_idletasks()
+        self.root.minsize(main.winfo_reqwidth(), main.winfo_reqheight())
         self._show_state("idle", "Stoppad")
 
     def _add_field(self, parent, row, key, label):
@@ -247,3 +250,41 @@ def launch(resources):
     root = Tk()
     PrintLabelDesktop(root, resources)
     root.mainloop()
+
+
+def verify_update(resources, report_path, installed_version_path):
+    """Exercise the visible update button on an isolated CI installation."""
+    root = Tk()
+    desktop = PrintLabelDesktop(root, resources)
+    root.update()
+    button = desktop.update_button
+    fits = (button.winfo_ismapped() and str(button["state"]) == "normal"
+            and button.winfo_rootx() + button.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+            and button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height())
+    if not fits:
+        report_path.write_text("Update button is hidden, clipped or disabled.", encoding="utf-8")
+        root.destroy()
+        raise SystemExit(1)
+
+    def confirm(manager, update):
+        if update is None:
+            fail("Velopack did not find the new version.")
+            return
+        report_path.write_text(f"Applying from {manager.get_current_version()}", encoding="utf-8")
+        feed = read_settings(desktop.environment_file)["UPDATE_URL"]
+        restart = ["--verify-installed-version", str(installed_version_path), feed]
+        Thread(target=install_update, args=(manager, update, desktop.events, restart), daemon=True).start()
+
+    def fail(message):
+        report_path.write_text(message, encoding="utf-8")
+        root.destroy()
+
+    desktop._confirm_update = confirm
+    original_showerror = messagebox.showerror
+    try:
+        messagebox.showerror = lambda _title, message, **_options: fail(message)
+        root.after(100_000, lambda: fail("Update timed out."))
+        button.invoke()
+        root.mainloop()
+    finally:
+        messagebox.showerror = original_showerror
