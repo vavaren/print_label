@@ -2,6 +2,63 @@
 
 A React and Tailwind label-printing app with an AG Grid Community article table.
 
+## Installerad Windows-app
+
+Windows-appen levereras som en fryst x64-applikation med medföljande Node.js,
+skrivbordsstyrning och Velopack-uppdateringar. Användaren behöver därför inte
+installera Node.js separat.
+
+Den rekommenderade distributionen är `Installera-Print-Label.zip` från det
+repot `vavaren/print_label`. Kommandofilen frågar först efter
+lyssningsadress och port, sparar inställningarna i
+`%LOCALAPPDATA%\PrintLabel\.env` och hämtar därefter senaste
+Setup-filen. Om Setup-filen körs direkt kan samma inställningar göras i
+skrivbordsappen innan servern startas.
+
+Skrivbordsappen kan:
+
+- starta och stoppa webbservern som en separat process;
+- ändra host, port, DYMO-adress och skrivarnamn;
+- kopiera in och aktivera en ny produktlista;
+- öppna webbappen och den lokala datamappen;
+- söka efter och installera Velopack-uppdateringar.
+
+Lokala inställningar, produktlistan och `server.log` ligger utanför
+installationskatalogen och överlever uppdateringar.
+
+I Windows-rutan kan du slå på **Starta servern vid inloggning** för ditt
+Windows-konto. Servern startar i bakgrunden utan skrivbordsfönster.
+Avmarkera rutan för att stänga av autostarten vid kommande inloggningar.
+**Skapa Chrome-genväg** sparar inställningarna och lägger en genväg på
+skrivbordet. Skapa genvägen igen om du ändrar adress eller port.
+
+### Bygg och publicera
+
+Vid taggar som `v1.2.3` bygger `.github/workflows/installers.yml` för
+Windows x64 och macOS på Apple Silicon. Setup-filer, Mac-versionens portabla
+app och Velopacks uppdateringsfiler publiceras på GitHub Releases i samma repo.
+
+För en manuell Windows-build:
+
+```powershell
+python -m pip install -r packaging/requirements.txt
+dotnet tool install --global vpk --version 1.2.161
+python packaging/build_installer.py 0.1.0
+```
+
+### Lokalt test på macOS
+
+På Apple Silicon kan du bygga ett lokalt Velopack-paket. Använd Python med
+Tkinter och ange sökvägen till den officiella arm64-binären från Node.js.
+
+```sh
+python packaging/build_installer.py 0.1.0 --node /sökväg/till/bin/node --output installers/macos-arm64
+```
+
+Öppna Setup-paketet i Finder. Host och port anges i skrivbordsappen innan du
+startar servern. Inställningar och logg ligger i
+`~/Library/Application Support/PrintLabel`. Mac-paketen saknar Apple-notarisering.
+
 ## Requirements
 
 - Git
@@ -35,9 +92,9 @@ macOS or Linux, run `./start-server.sh`.
 Edit `.env` before starting if you need to change the printer names or network
 settings. The file is local and ignored by Git.
 
-`npm start` builds the frontend and starts the web server on port `55000`. Keep
+`npm start` builds the frontend and starts the web server on port `63425`. Keep
 the terminal open while the app is running. On the same computer, open
-<http://127.0.0.1:55000/>.
+<http://127.0.0.1:63425/>.
 
 ## Access from another device on your private network
 
@@ -60,18 +117,18 @@ On macOS, you can also get the local network name:
 scutil --get LocalHostName
 ```
 
-Then open `http://<IPv4-address>:55000/` from another device on the same
+Then open `http://<IPv4-address>:63425/` from another device on the same
 private network. On macOS, you can also try
-`http://<LocalHostName>.local:55000/` if the other device supports local
+`http://<LocalHostName>.local:63425/` if the other device supports local
 network name discovery. If the computer's address changes, use a DHCP
 reservation in the router.
 
-On Windows, allow incoming TCP traffic on port `55000` for the **Private**
+On Windows, allow incoming TCP traffic on port `63425` for the **Private**
 network profile in Windows Defender Firewall. Do not expose this service
 directly to the public internet.
 
 Change `HOST` or `PORT` in `.env` to configure the bind address or port. The
-default port is `55000`. Set `HOST=<computer-private-IP>` to listen only on one
+default port is `63425`. Set `HOST=<computer-private-IP>` to listen only on one
 interface. Clients still open the computer's private IP or network name,
 followed by the configured port. Do not set `HOST=127.0.0.1` if other devices
 need access.
@@ -85,7 +142,7 @@ device; the Node server talks to DYMO locally. In that setup, keep
 service address, not the web app's network address.
 
 To see the DYMO service and printer names, start the app and open
-`http://127.0.0.1:55000/diagnostics/printers` on the server computer. Check
+`http://127.0.0.1:63425/diagnostics/printers` on the server computer. Check
 `reachable`, `printers`, and `connectedPrinters`. Set the printer names to the
 exact names reported by DYMO:
 

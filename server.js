@@ -16,7 +16,7 @@ import fs from 'fs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const envFilePath = path.join(__dirname, '.env');
+const envFilePath = process.env.PRINT_LABEL_ENV_FILE || path.join(__dirname, '.env');
 if (fs.existsSync(envFilePath)) {
     process.loadEnvFile(envFilePath);
 }
@@ -25,7 +25,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 const host = process.env.HOST || '0.0.0.0';
-const port = Number(process.env.PORT || 55000);
+const port = Number(process.env.PORT || 63425);
 
 const DEFAULT_ENDPOINT =
     process.env.DYMO_ENDPOINT || 'https://127.0.0.1:41951';
@@ -35,18 +35,35 @@ const PRINTERS = {
     liten: process.env.DYMO_PRINTER_SMALL || 'DYMO Etikett 1',
     stor: process.env.DYMO_PRINTER_LARGE || 'DYMO Etikett 2',
 };
+const configuredRoutes = process.env.DYMO_ROUTES
+    ? new Map(JSON.parse(process.env.DYMO_ROUTES).map((route) => [route.alias, route]))
+    : null;
 
+app.get('/printer-aliases', (_req, res) => {
+    res.json(configuredRoutes ? [...configuredRoutes.keys()] : ['stor', 'liten']);
+});
+
+app.get('/Visma-artiklar-03012025.xlsx', (req, res) => {
+    const productListPath =
+        process.env.PRODUCT_LIST_PATH ||
+        path.join(__dirname, 'public', 'Visma-artiklar-03012025.xlsx');
+    res.sendFile(path.resolve(productListPath));
+});
 app.use(express.static(path.join(__dirname, './public')));
 
 function resolveRoute(reqData) {
-    const size = reqData.label_size === 'stor' ? 'stor' : 'liten';
+    const configured = configuredRoutes?.get(reqData.label_size);
+    if (configuredRoutes && !configured) {
+        throw new Error('Välj ett konfigurerat skrivaralias.');
+    }
+    const size = (configured?.size ?? reqData.label_size) === 'stor' ? 'stor' : 'liten';
 
     return {
         size,
         endpoint: DEFAULT_ENDPOINT,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         retries: DEFAULT_RETRIES,
-        printerName: PRINTERS[size],
+        printerName: configured?.printer ?? PRINTERS[size],
         templatePrefix: 'legacy',
     };
 }
@@ -181,7 +198,7 @@ async function previewLabel(reqData, payloadBuilder) {
     const payload = payloadBuilder();
     const labelXml = await labelStringManipulation(
         route,
-        reqData.label_size,
+        route.size,
         reqData.if_barcode,
         payload.xml,
         payload.alignment,
@@ -200,12 +217,15 @@ async function printLabel(reqData, payloadBuilder) {
         route.timeoutMs,
     );
     assertDymoPrinterConnected(printerInfo.printers);
+    if (!printerInfo.connectedNames.includes(route.printerName)) {
+        throw new Error(`Den valda skrivaren är inte ansluten: ${route.printerName}`);
+    }
 
     const payload = payloadBuilder();
     const copies = reqData.copies || 1;
     const labelXml = await labelStringManipulation(
         route,
-        reqData.label_size,
+        route.size,
         reqData.if_barcode,
         payload.xml,
         payload.alignment,

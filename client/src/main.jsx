@@ -84,6 +84,7 @@ function getLabelText(html) {
 }
 
 function App() {
+    const [printerAliases, setPrinterAliases] = useState(['stor', 'liten']);
     const [headers, setHeaders] = useState([]);
     const [rows, setRows] = useState([]);
     const [loadError, setLoadError] = useState('');
@@ -107,6 +108,23 @@ function App() {
 
     const updateForm = useCallback((key, value) => {
         setForm((current) => ({ ...current, [key]: value }));
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetch('/printer-aliases', { signal: controller.signal })
+            .then((response) => response.ok ? response.json() : null)
+            .then((aliases) => {
+                if (!Array.isArray(aliases)) return;
+                setPrinterAliases(aliases);
+                setForm((current) => aliases.includes(current.size)
+                    ? current
+                    : { ...current, size: aliases[0] ?? '' });
+            })
+            .catch((error) => {
+                if (error.name !== 'AbortError') console.warn('Kunde inte läsa skrivaralias.', error);
+            });
+        return () => controller.abort();
     }, []);
 
     const showStatus = useCallback((message, isError = false) => {
@@ -454,8 +472,8 @@ function App() {
                             value={form.size}
                             onChange={(event) => updateForm('size', event.target.value)}
                         >
-                            <option value="stor">Stor</option>
-                            <option value="liten">Liten</option>
+                            {printerAliases.length === 0 && <option value="">Inga skrivaralias</option>}
+                            {printerAliases.map((alias) => <option key={alias} value={alias}>{alias}</option>)}
                         </select>
                         <select
                             id="if-barcode"

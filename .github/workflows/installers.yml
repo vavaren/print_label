@@ -1,0 +1,103 @@
+name: Bygg installerare
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (t.ex. 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            platform: win-x64
+          - runner: macos-15
+            platform: osx-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: python -m pip install -r packaging/requirements.txt
+      - run: npm ci
+      - run: npm test
+      - run: python -m unittest discover -s packaging/tests
+      - run: dotnet tool install --global vpk --version 1.2.161
+      - name: Bygg installerare
+        env:
+          PRINT_LABEL_BUILD_VERSION: ${{ inputs.version }}
+        shell: pwsh
+        run: |
+          $version = $env:PRINT_LABEL_BUILD_VERSION
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          $node = (Get-Command node).Source
+          python packaging/build_installer.py $version --node $node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Installer-${{ matrix.platform }}
+          path: installers/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Installer-*
+          path: build
+      - name: Samla publika releasefiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release bootstrap
+          setup=(build/Installer-win-x64/*Setup.exe)
+          [[ ${#setup[@]} -eq 1 && -f "${setup[0]}" ]]
+          cp "${setup[0]}" release/PrintLabel-win-x64-Setup.exe
+          cp build/Installer-osx-arm64/*Setup.pkg build/Installer-osx-arm64/*Portable.zip release/
+          cp build/Installer-*/releases.*.json build/Installer-*/*.nupkg release/
+          cp packaging/bootstrap/Installera-Print-Label.cmd bootstrap/
+          (cd bootstrap && zip ../release/Installera-Print-Label.zip Installera-Print-Label.cmd)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Public-release
+          path: release/
+      - name: Publicera GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* --title "Print Label $GITHUB_REF_NAME" --latest --notes-file packaging/bootstrap/release-notes.md
+          fi
