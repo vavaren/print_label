@@ -323,7 +323,7 @@ async function diagnoseLabels({ endpoint, routes }) {
             let labelXml;
             try {
                 labelXml = await labelStringManipulation(route, size, withBarcode, payload.xml,
-                    payload.alignment, '1234567890128');
+                    payload.alignment, '123456789012');
             } catch (error) {
                 console.log(`${context}: mallfel – ${error.message}`);
                 continue;
@@ -342,17 +342,25 @@ async function diagnoseLabels({ endpoint, routes }) {
 }
 
 function renderDiagnosticLabel(route, labelXml, printerName) {
-    return sendPrintOperation(route, 'RenderLabel', querystring.stringify({
+    const payload = querystring.stringify({
         printerName, labelXml, renderParamsXml: '', labelSetXml: '',
-    }));
+    });
+    return sendPrintOperation({ ...route, printerName: printerName || 'utan vald skrivare' },
+        'RenderLabel', payload);
 }
 
 async function compareDiagnosticRenders(route, template, labelXml) {
+    // XML is embedded in a form field here, so a file BOM becomes a literal character.
+    const readOriginal = () => fs.readFileSync(template, 'utf8').replace(/^\uFEFF/, '');
     const cases = [
         ['Genererad XML utan vald skrivare', () => labelXml, ''],
-        ['Oförändrad mall med vald skrivare', () => fs.readFileSync(template, 'utf8'), route.printerName],
-        ['Oförändrad mall utan vald skrivare', () => fs.readFileSync(template, 'utf8'), ''],
+        ['Originalmall utan BOM med vald skrivare', readOriginal, route.printerName],
+        ['Originalmall utan BOM utan vald skrivare', readOriginal, ''],
     ];
+    if (!/<DieCutLabel\b[^>]*\bMediaType=/.test(labelXml)) {
+        cases.push(['Genererad XML med MediaType=Default utan vald skrivare',
+            () => labelXml.replace(/<DieCutLabel\b/, '<DieCutLabel MediaType="Default"'), '']);
+    }
     const results = await Promise.all(cases.map(async ([name, readXml, printerName]) => {
         try {
             const image = await renderDiagnosticLabel(route, readXml(), printerName);

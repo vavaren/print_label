@@ -1,9 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <DieCutLabel Version="8.0" Units="twips">
 	<PaperOrientation>Landscape</PaperOrientation>
-	<Id>MultiPurpose11355</Id>
+	<Id>ReturnAddress</Id>
 	<IsOutlined>false</IsOutlined>
-	<PaperName>11355 Multi-Purpose</PaperName>
+	<PaperName>30330 Return Address</PaperName>
 	<DrawCommands>
 		<RoundRectangle X="0" Y="0" Width="1080" Height="2880" Rx="180" Ry="180" />
 	</DrawCommands>

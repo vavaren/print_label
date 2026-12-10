@@ -8,4 +8,4 @@
 
 Standardporten är 63425. Windows-appen har autostart vid inloggning och kan skapa en Chrome-genväg. I DYMO-panelen kan du söka efter skrivare och köra diagnostik. Produktlistan valideras vid import.
 
-Den lilla 11355-mallen med streckkod använder åter XML-formatet från januari 2025. Om DYMO avvisar förhandsvisningen jämför diagnostiken originalmallen och den bearbetade XML:en, med och utan valt skrivarnamn. Testet skriver inte ut etiketter.
+De små etiketterna använder DYMO Connects mediamappning `30330 Return Address` för samma format på 19 × 51 mm. Den tidigare mediamappningen `11355 Multi-Purpose` kunde ge HTTP 400 vid förhandsvisning. Etikettmått och layout är bevarade.
