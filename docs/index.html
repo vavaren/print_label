@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Label · Nedladdningar</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; background: #f3f5f8; color: #162238; margin: 0; }
+    main { max-width: 52rem; margin: 3rem auto; padding: 0 1.25rem; }
+    h1 { font-size: 2.5rem; margin-bottom: 0; }
+    label, select { font: inherit; }
+    select { margin-left: .5rem; padding: .35rem; }
+    .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+    article { background: white; border: 1px solid #dce2eb; border-radius: .75rem; padding: 1.25rem; }
+    article h2 { margin-top: 0; }
+    a { color: #184bb4; }
+    .download { display: inline-block; background: #184bb4; color: white; padding: .65rem .9rem; border-radius: .45rem; }
+    .recommended { box-shadow: inset 0 3px #184bb4; }
+  </style>
+  <script src="releases.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Print Label</h1>
+    <p>Installerare och versioner</p>
+    <p><label for="version">Version</label><select id="version"><option value="">Senaste</option></select></p>
+    <p id="release-status" role="status" hidden></p>
+    <div class="platforms" id="platforms">
+      <article id="windows">
+        <h2>Windows x64</h2>
+        <p><a class="download" data-file="Installera-Print-Label.zip" href="https://github.com/vavaren/print_label/releases/latest/download/Installera-Print-Label.zip">Ladda ner installeraren</a></p>
+        <p>Packa upp zip-filen och öppna <code>Installera-Print-Label.cmd</code>. Den hämtar senaste Windows-versionen.</p>
+        <a data-file="PrintLabel-win-x64-Setup.exe" href="https://github.com/vavaren/print_label/releases/latest/download/PrintLabel-win-x64-Setup.exe">Hämta Setup direkt</a>
+      </article>
+      <article id="mac">
+        <h2>macOS · Apple Silicon</h2>
+        <p><a class="download" data-file="PrintLabel-osx-arm64-Portable.zip" href="https://github.com/vavaren/print_label/releases/latest/download/PrintLabel-osx-arm64-Portable.zip">Ladda ner portabel app</a></p>
+        <p>Packa upp zip-filen och öppna Print Label. Mac-paketet saknar Apple-notarisering.</p>
+        <a data-file="PrintLabel-osx-arm64-Setup.pkg" href="https://github.com/vavaren/print_label/releases/latest/download/PrintLabel-osx-arm64-Setup.pkg">Hämta macOS-installern</a>
+      </article>
+    </div>
+    <p><a id="release-notes" href="https://github.com/vavaren/print_label/releases/latest">Visa versionsinformation på GitHub</a></p>
+  </main>
+</body>
+</html>

@@ -1,5 +1,9 @@
-På Windows x64, ladda ner `Installera-Print-Label.zip`, packa upp den och kör kommandofilen.
+### Windows x64
 
-På Mac med Apple Silicon, välj `PrintLabel-osx-arm64-Portable.zip` för att öppna appen direkt eller `PrintLabel-osx-arm64-Setup.pkg` för att installera den. Mac-paketet saknar Apple-notarisering.
+[Ladda ner senaste installeraren för Windows](https://github.com/vavaren/print_label/releases/latest/download/Installera-Print-Label.zip). Packa upp den och kör kommandofilen.
+
+### macOS · Apple Silicon
+
+[Ladda ner senaste portabla appen](https://github.com/vavaren/print_label/releases/latest/download/PrintLabel-osx-arm64-Portable.zip) eller [hämta macOS-installern](https://github.com/vavaren/print_label/releases/latest/download/PrintLabel-osx-arm64-Setup.pkg). Mac-paketet saknar Apple-notarisering.
 
 Standardporten är 63425. Windows-appen har autostart vid inloggning och kan skapa en Chrome-genväg. I DYMO-panelen kan du söka efter skrivare och köra diagnostik. Produktlistan valideras vid import.
