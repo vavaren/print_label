@@ -8,4 +8,5 @@
 
 Standardporten är 63425. Windows-appen har autostart vid inloggning och kan skapa en Chrome-genväg. I DYMO-panelen kan du söka efter skrivare och köra diagnostik. Produktlistan valideras vid import.
 
-Autostart i Windows öppnar nu Print Label, som startar servern och visar dess PID. Om en tidigare Print Label-server redan lyssnar på porten visar appen dess PID och frågar om du vill stoppa den.
+Chrome-genvägen heter nu **Print Label (Chrome)** och skriver inte längre över
+den installerade appens genväg **Print Label**.

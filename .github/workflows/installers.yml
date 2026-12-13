@@ -60,6 +60,7 @@ jobs:
           name: Installer-${{ matrix.platform }}
           path: installers/
           if-no-files-found: error
+          retention-days: 1
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -85,10 +86,6 @@ jobs:
           cp build/Installer-*/releases.*.json build/Installer-*/*.nupkg release/
           cp packaging/bootstrap/Installera-Print-Label.cmd bootstrap/
           (cd bootstrap && zip ../release/Installera-Print-Label.zip Installera-Print-Label.cmd)
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Public-release
-          path: release/
       - name: Publicera GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

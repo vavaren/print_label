@@ -7,6 +7,7 @@ import winreg
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "PrintLabel"
+CHROME_SHORTCUT_NAME = "Print Label (Chrome).lnk"
 
 
 def _startup_command(argument="--autostart"):
@@ -87,7 +88,7 @@ def create_chrome_shortcut(url):
     if (!$chrome) { throw 'Google Chrome hittades inte.' }
     $desktop = [Environment]::GetFolderPath('DesktopDirectory')
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Print Label.lnk'))
+    $shortcut = $shell.CreateShortcut((Join-Path $desktop $env:PRINT_LABEL_SHORTCUT_NAME))
     $shortcut.TargetPath = $chrome
     $shortcut.Arguments = $env:PRINT_LABEL_SHORTCUT_URL
     $shortcut.Description = 'Print Label'
@@ -95,7 +96,11 @@ def create_chrome_shortcut(url):
     """
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        env=dict(os.environ, PRINT_LABEL_SHORTCUT_URL=url),
+        env=dict(
+            os.environ,
+            PRINT_LABEL_SHORTCUT_URL=url,
+            PRINT_LABEL_SHORTCUT_NAME=CHROME_SHORTCUT_NAME,
+        ),
         capture_output=True, text=True, errors="replace", timeout=15,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
