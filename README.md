@@ -27,7 +27,9 @@ Lokala inställningar, produktlistan och `server.log` ligger utanför
 installationskatalogen och överlever uppdateringar.
 
 I Windows-rutan kan du slå på **Starta servern vid inloggning** för ditt
-Windows-konto. Servern startar i bakgrunden utan skrivbordsfönster.
+Windows-konto. Print Label öppnas vid inloggning och startar servern.
+Fönstret visar serverns PID. Om en tidigare Print Label-server redan använder
+porten visar appen dess PID och erbjuder att stoppa den.
 Avmarkera rutan för att stänga av autostarten vid kommande inloggningar.
 **Skapa Chrome-genväg** sparar inställningarna och lägger en genväg på
 skrivbordet. Skapa genvägen igen om du ändrar adress eller port.

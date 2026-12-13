@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import sys
+import time
 import webbrowser
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -11,13 +12,15 @@ from tempfile import TemporaryDirectory
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox, ttk
 
 from dymo_panel import DymoPanel
-from server_process import ServerProcess
-from settings import read_settings, write_settings
+from server_process import ServerProcess, is_listening
+from settings import parse_port, read_settings, write_settings
 from storage import data_directory
 from updates import find_update, install_update
 
 if sys.platform == "win32":
-    from windows_integration import create_chrome_shortcut, is_autostart_enabled, set_autostart
+    from windows_integration import (
+        create_chrome_shortcut, find_print_label_listener, is_autostart_enabled, set_autostart,
+    )
 
 
 class PrintLabelDesktop:
@@ -32,6 +35,8 @@ class PrintLabelDesktop:
         self.values = {}
         self.controls = []
         self.state = "idle"
+        self.existing_listener = ""
+        self.listen_address = None
         self._build_view()
         self._load_settings()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -144,20 +149,66 @@ class PrintLabelDesktop:
     def start(self):
         if not self.save():
             return
+        self.listen_address = (self.values["HOST"].get().strip(), self.values["PORT"].get().strip())
+        if self._check_existing_server():
+            return
         try:
             self.server.start()
         except OSError as error:
             messagebox.showerror("Kunde inte starta", str(error), parent=self.root)
             return
-        self._show_state("running", f"Kör på {self.url}")
+        self.start_deadline = time.monotonic() + 10
+        self._show_state("starting", f"Startar servern (PID {self.server.pid}) …")
+
+    def _check_existing_server(self):
+        address = (self.values["HOST"].get().strip(), self.values["PORT"].get().strip())
+        try:
+            parse_port(address[1])
+            if not is_listening(*address):
+                return False
+            identity = find_print_label_listener(self.resources, *address) if sys.platform == "win32" else ""
+        except ValueError:
+            return False
+        except (OSError, subprocess.TimeoutExpired) as error:
+            messagebox.showwarning("Porten används", str(error), parent=self.root)
+            return True
+        if not identity:
+            self._show_state("idle", f"Port {address[1]} används redan.")
+            messagebox.showwarning("Porten används",
+                                   f"En process lyssnar redan på port {address[1]}. "
+                                   "Appen kunde inte identifiera den som Print Label.",
+                                   parent=self.root)
+            return True
+        self.listen_address = address
+        self.existing_listener = identity
+        pid = identity.split("/", 1)[0]
+        self._show_state("running", f"Kör på {self.url} (PID {pid})")
+        if messagebox.askyesno("Servern är redan igång",
+                               f"En Print Label-server lyssnar på port {address[1]} (PID {pid}). "
+                               "Vill du stoppa den?", parent=self.root):
+            self.stop()
+        return True
 
     def stop(self):
         self._show_state("stopping", "Stoppar …")
         Thread(target=self._stop_server, daemon=True).start()
 
     def _stop_server(self):
-        self.server.stop()
-        self.events.put(("idle", "Stoppad"))
+        try:
+            if self.existing_listener:
+                stopped = find_print_label_listener(
+                    self.resources, *self.listen_address, stop_identity=self.existing_listener,
+                )
+                if not stopped and is_listening(*self.listen_address):
+                    raise OSError("Den ursprungliga serverprocessen kunde inte längre verifieras.")
+                self.existing_listener = ""
+            else:
+                self.server.stop()
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.events.put(("error", str(error)))
+            self.events.put(("running", "Servern kunde inte stoppas."))
+        else:
+            self.events.put(("idle", "Stoppad"))
 
     @property
     def url(self):
@@ -226,7 +277,18 @@ class PrintLabelDesktop:
                     self._show_state(event, value)
         except Empty:
             pass
-        if self.state == "running" and not self.server.is_running:
+        if self.state == "starting":
+            if not self.server.is_running or time.monotonic() >= self.start_deadline:
+                self.server.stop()
+                self._show_state("idle", "Servern startade inte. Se server.log i datamappen.")
+                self._check_existing_server()
+            elif is_listening(*self.listen_address):
+                self._show_state("running", f"Kör på {self.url} (PID {self.server.pid})")
+        elif self.state == "running" and self.existing_listener:
+            if not is_listening(*self.listen_address):
+                self.existing_listener = ""
+                self._show_state("idle", "Servern har stoppats.")
+        elif self.state == "running" and not self.server.is_running:
             self._show_state("idle", "Servern avslutades. Se server.log i datamappen.")
         self.root.after(200, self._poll)
 
@@ -246,9 +308,13 @@ class PrintLabelDesktop:
         self.root.destroy()
 
 
-def launch(resources):
+def launch(resources, *, autostart=False):
     root = Tk()
-    PrintLabelDesktop(root, resources)
+    desktop = PrintLabelDesktop(root, resources)
+    if autostart:
+        root.after_idle(desktop.start)
+    elif sys.platform == "win32":
+        root.after_idle(desktop._check_existing_server)
     root.mainloop()
 
 
