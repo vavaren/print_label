@@ -8,5 +8,5 @@
 
 Standardporten är 63425. Windows-appen har autostart vid inloggning och kan skapa en Chrome-genväg. I DYMO-panelen kan du söka efter skrivare och köra diagnostik. Produktlistan valideras vid import.
 
-Chrome-genvägen heter nu **Print Label (Chrome)** och skriver inte längre över
-den installerade appens genväg **Print Label**.
+Radordningen i etiketter följer nu textrutan. Vid dubbelklick på en artikel
+placeras mönsternamnet efter produkttypen, exempelvis Handduk Arild.

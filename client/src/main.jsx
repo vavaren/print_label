@@ -546,7 +546,7 @@ function App() {
                             rowHeight={36}
                             suppressColumnVirtualisation
                             getRowId={({ data }) => data.id}
-                            onRowClicked={({ data }) => applyRowToForm(data)}
+                            onRowDoubleClicked={({ data }) => applyRowToForm(data)}
                             onRowDataUpdated={handleRowDataUpdated}
                             onColumnResized={handleColumnResized}
                             overlayNoRowsTemplate={

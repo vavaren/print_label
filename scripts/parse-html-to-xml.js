@@ -1,89 +1,68 @@
-// htmlparser.js
-import { text } from 'express';
 import he from 'he';
 
-// Function to parse the HTML and transform to the desired XML format
-export function parseHTMLToXML(encodedText) {
-    // Decode the URL-encoded string
-    const decodedText = decodeURIComponent(encodedText);
-    const xmlParts = [];
-    const tagPattern = /<\/?([a-zA-Z]+)[^>]*>/g;
-    let lastIndex = 0;
-    let match;
-    let openTags = [];
-    let addNewLine = false;
-    let lastAlignment =  getAlignment(decodedText); // Default alignment
+// Convert Quill HTML to ordered DYMO text runs.
+export function parseHTMLToXML(html) {
+    const runs = [];
+    const tags = [];
+    const tokens = html.match(/<[^>]*>|[^<]+/g) || [];
+    let pendingNewline = false;
 
-    while ((match = tagPattern.exec(decodedText)) !== null) {
-        const [fullMatch, tagName] = match;
-        const text = decodedText.slice(lastIndex, match.index);
-        const isParagraph = tagName === 'p';
-        lastIndex = tagPattern.lastIndex;
-
-
-        if (text.trim()) {
-            xmlParts.push(createXMLElement(text, openTags, addNewLine));
-            addNewLine = false;  // Reset addNewLine after processing the text
-        }
-
-        if (fullMatch.startsWith('</')) {
-            openTags.pop();
-            if (isParagraph) {
-                addNewLine = true;  // Set flag to add newline before the next paragraph content
-            }
+    function append(text) {
+        const style = ['strong', 'em', 'u', 's'].map(tag => tags.includes(tag));
+        const previous = runs.at(-1);
+        if (previous && (!text.trim() || previous.style.every((value, index) => value === style[index]))) {
+            previous.text += text;
+        } else if (previous && !previous.text.trim()) {
+            previous.text += text;
+            previous.style = style;
         } else {
-            openTags.push(tagName);
+            runs.push({ text, style });
         }
     }
 
-    const remainingText = decodedText.slice(lastIndex);
-    if (remainingText.trim()) {
-        xmlParts.push(createXMLElement(remainingText, openTags, addNewLine));
+    for (const token of tokens) {
+        if (pendingNewline) {
+            if (runs.length) {
+                runs.at(-1).text += '\n';
+            } else {
+                append('\n');
+            }
+            pendingNewline = false;
+        }
+
+        if (!token.startsWith('<')) {
+            append(he.decode(token));
+            continue;
+        }
+
+        const tag = token.match(/^<\/?([a-z]+)\b/i)?.[1]?.toLowerCase();
+        if (token.startsWith('</')) {
+            if (tag === 'p') {
+                pendingNewline = true;
+            } else {
+                const index = tags.lastIndexOf(tag);
+                if (index !== -1) tags.splice(index, 1);
+            }
+        } else if (['strong', 'em', 'u', 's'].includes(tag)) {
+            tags.push(tag);
+        }
     }
 
     return {
-        xml: xmlParts.join(''),
-        alignment: lastAlignment
+        xml: runs.map(({ text, style }) => createXMLElement(text, style)).join(''),
+        alignment: html.includes('ql-align-center') ? 'Center'
+            : html.includes('ql-align-right') ? 'Right' : 'Left',
     };
 }
 
-function createXMLElement(content, tags, addNewLine) {
-
-    const isBold = tags.includes('strong');
-    const isItalic = tags.includes('em');
-    const isUnderline = tags.includes('u');
-
-    let textContent = (addNewLine ? '\n' : '') + he.decode(content);
-
-    // console.log(words)
-
-    return `
-<Element>
-    <String xml:space="preserve">${textContent}</String>
-    ${createAttributesElement(isBold, isItalic, isUnderline)}
-</Element>`.trim();
+function createXMLElement(text, [bold, italic, underline, strikeout]) {
+    const flag = value => value ? 'True' : 'False';
+    const content = text.trim() ? he.escape(text) : `<![CDATA[${text}]]>`;
+    return `<Element>
+    <String xml:space="preserve">${content}</String>
+    <Attributes>
+        <Font Family="Arial" Size="12" Bold="${flag(bold)}" Italic="${flag(italic)}" Underline="${flag(underline)}" Strikeout="${flag(strikeout)}" />
+        <ForeColor Alpha="255" Red="0" Green="0" Blue="0" HueScale="100" />
+    </Attributes>
+</Element>`;
 }
-
-function createAttributesElement(isBold, isItalic, isUnderline) {
-    return `
-<Attributes>
-    <Font Family="Arial" Size="12" Bold="${isBold ? 'True' : 'False'}" Italic="${isItalic ? 'True' : 'False'}" Underline="${isUnderline ? 'True' : 'False'}" Strikeout="False" />
-    <ForeColor Alpha="255" Red="0" Green="0" Blue="0" HueScale="100" />
-</Attributes>`.trim();
-}
-
-function getAlignment(fullMatch) {
-    if (fullMatch.includes('ql-align-center')) {
-        return 'Center';
-    } else if (fullMatch.includes('ql-align-right')) {
-        return 'Right';
-    }
-    return 'Left';
-}
-
-// Example usage
-// const encodedText = "%3Cp%3E%3Cstrong%3EJulpaket%201%2C%20b%C3%A4ddset%20Steninge150x210%20cm%2C%20m%C3%B6rkgr%C3%B6n%3C%2Fstrong%3E%3C%2Fp%3E%3Cp%20class%3D%22ql-align-center%22%3E%3Cstrong%3EJulpaket%201%2C%20b%C3%A4ddset%20Steninge150x210%20cm%2C%20m%C3%B6rkgr%C3%B6n%3C%2Fstrong%3E%3C%2Fp%3E%3Cp%20class%3D%22ql-align-right%22%3E%3Cstrong%3EJulpaket%201%2C%20b%C3%A4ddset%20Steninge150x210%20cm%2C%20m%C3%B6rkgr%C3%B6n%3C%2Fstrong%3E%3C%2Fp%3E";
-// const result = parseHTMLToXML(encodedText);
-// console.log('Decoded URI Component:', decodeURIComponent(encodedText));
-// console.log('XML String:', result.xml);
-// console.log('Alignment:', result.alignment);
