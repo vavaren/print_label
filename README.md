@@ -64,7 +64,7 @@ benämningar och DYMO sparar den första etiketten som `Lingarn-0100.preview.png
 bredvid Excel-filen.
 
 ```sh
-npm run etiketter -- outputs/lingarn-0100/Lingarn-0100.xlsx --storlek stor --streckkod ja --format 'nm,' --test
+npm run etiketter -- outputs/lingarn-0100/Lingarn-0100.xlsx --storlek stor --streckkod ja --format 'nm,' --test 
 ```
 
 Kommat blir kvar på första raden och nästa rad börjar utan extra mellanslag.
