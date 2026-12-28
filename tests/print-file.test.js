@@ -7,6 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { utils, write } from '@e965/xlsx';
+import { parseStringPromise } from 'xml2js';
+
+async function records(job) {
+    const { LabelSet } = await parseStringPromise(job.labelSetXml);
+    return LabelSet.LabelRecord.map(record => Object.fromEntries(
+        record.ObjectData.map(field => [field.$.Name, field._]),
+    ));
+}
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -47,13 +55,16 @@ async function setup(t, data, ext = 'csv', failAt = 0) {
 test('CSV preserves zeros, quoted Swedish text, order and copies', async t => {
     const { jobs, run } = await setup(t, '\uFEFFStreckkod;Benämning\r\n0123456789012;"Å; Ä & <Ö>"\r\n\r\n123456789012;B');
     await run('--skriv-ut', '--storlek', 'stor', '--kopior', '2');
-    assert.equal(jobs.length, 2);
+    assert.equal(jobs.length, 1);
     assert.equal(jobs[0].printerName, 'Test');
     assert.match(jobs[0].printParamsXml, /<Copies>2<\/Copies>/);
     assert.match(jobs[0].labelXml, /Small30334/);
     assert.match(jobs[0].labelXml, /Å; Ä &amp; &lt;Ö&gt;/);
     assert.match(jobs[0].labelXml, /<Text>012345678901<\/Text>/);
-    assert.match(jobs[1].labelXml, /<Text>123456789012<\/Text>/);
+    assert.deepEqual(await records(jobs[0]), [
+        { Text: 'Å; Ä & <Ö>', Barcode: '012345678901' },
+        { Text: 'B', Barcode: '123456789012' },
+    ]);
 });
 
 test('XLSX uses displayed zeros and accepts a custom template', async t => {
@@ -69,6 +80,7 @@ test('XLSX uses displayed zeros and accepts a custom template', async t => {
     assert.equal(previews[0].labelXml, jobs[0].labelXml);
     assert.equal(jobs.length, 1);
     assert.match(jobs[0].labelXml, /MultiPurpose11355/);
+    assert.deepEqual(await records(jobs[0]), [{ TEXT: 'Vara', STRECKKOD: '012345678901' }]);
     assert.match(jobs[0].labelXml, /<Text>012345678901<\/Text>/);
 });
 
@@ -89,6 +101,8 @@ test('no barcode column needed without codes, dry run never prints', async t => 
     assert.equal(jobs.length, 0);
     await run('--skriv-ut', '--streckkod', 'nej', '--mall', 'labels/liten-true.label');
     assert.doesNotMatch(jobs[0].labelXml, /BarcodeObject/);
+    assert.match(jobs[0].labelXml, /<IsVariable>True<\/IsVariable>/);
+    assert.deepEqual(await records(jobs[0]), [{ TEXT: 'Vara' }]);
 });
 
 test('invalid later row prevents all printing', async t => {
@@ -102,16 +116,20 @@ test('format names with line breaks or capture groups before printing', async t 
     await run('--skriv-ut', '--format', 'nm,');
     assert.match(jobs[0].labelXml, /Lingarn 10 Nm,\nblå/);
     assert.match(jobs[0].labelXml, /<Text>012345678901<\/Text>/);
-    assert.match(jobs[1].labelXml, />Garn<\/String>/);
+    assert.deepEqual(await records(jobs[0]), [
+        { TEXT: 'Lingarn 10 Nm,\nblå', STRECKKOD: '012345678901' },
+        { TEXT: 'Garn', STRECKKOD: '123456789012' },
+    ]);
     const { stdout } = await run('--test', '--format', '(nm), +', '--ersatt', '$1//Färg: ');
     assert.match(stdout, /Lingarn 10 Nm\nFärg: blå/);
     await assert.rejects(run('--skriv-ut', '--format', '['), /Ogiltigt/);
     await assert.rejects(run('--skriv-ut', '--format', '^Garn$', '--ersatt='), /Tom benämning/);
-    assert.equal(jobs.length, 2);
+    assert.equal(jobs.length, 1);
 });
 
-test('failed jobs stop the batch without automatic retries', async t => {
-    const { jobs, run } = await setup(t, 'Benämning\nA\nB\nC', 'csv', 2);
-    await assert.rejects(run('--skriv-ut', '--streckkod', 'nej'), /Stopp på rad 3/);
-    assert.equal(jobs.length, 2);
+test('one request for all rows even when DYMO fails, without retries', async t => {
+    const { jobs, run } = await setup(t, 'Benämning\nA\nB\nC', 'csv', 1);
+    await assert.rejects(run('--skriv-ut', '--streckkod', 'nej'), /Kontrollera skrivarkön/);
+    assert.equal(jobs.length, 1);
+    assert.deepEqual(await records(jobs[0]), [{ TEXT: 'A' }, { TEXT: 'B' }, { TEXT: 'C' }]);
 });

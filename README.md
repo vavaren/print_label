@@ -32,7 +32,9 @@ Spara streckkoder som text i Excel för att behålla inledande nollor.
 Standardmallarna använder EAN-13. Ange 12 siffror eller 13 med giltig
 kontrollsiffra. DYMO lägger själv till kontrollsiffran. Utan streckkod
 räcker kolumnen Benämning. Tomma rader hoppas över och dubbletter skrivs ut
-i filordning. Fel i en artikel stoppar körningen före första utskriften.
+i filordning. Skriptet skickar hela listan till DYMO som ett enda utskriftsjobb.
+Fel i en artikel stoppar körningen innan jobbet skickas. Vid kommunikationsfel
+kontrollerar du skrivarkön innan du försöker igen för att undvika dubbletter.
 
 ```sh
 # Kontrollera hela filen och spara första etiketten som artiklar.preview.png

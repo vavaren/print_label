@@ -124,11 +124,27 @@ async function loadTemplate(path, withCode) {
     }
     if (withCode && !codes[0]?.Type?.[0]) throw new Error('Mallen saknar streckkodsfält.');
     if (!withCode) label.ObjectInfo = objects.filter(obj => !obj.BarcodeObject);
+    const textName = texts[0].Name?.[0];
+    const codeName = withCode && codes[0].Name?.[0];
+    if (!textName || (withCode && (!codeName || codeName === textName))) {
+        throw new Error('Mallens utskriftsfält måste ha unika namn.');
+    }
+    texts[0].IsVariable = ['True'];
+    if (withCode) codes[0].IsVariable = ['True'];
     runs.splice(1);
     const builder = new Builder();
     return {
         type: withCode && codes[0].Type[0],
         media: label.Id?.[0],
+        renderSet(items) {
+            const records = items.map(({ name, barcode }) => {
+                const fields = [{ $: { Name: textName }, _: name }];
+                if (withCode) fields.push({ $: { Name: codeName }, _: barcode });
+                return { ObjectData: fields };
+            });
+            return new Builder({ headless: true, renderOpts: { pretty: false } })
+                .buildObject({ LabelSet: { LabelRecord: records } });
+        },
         render({ name, barcode }) {
             runs[0].String = [{ $: { 'xml:space': 'preserve' }, _: name }];
             if (withCode) codes[0].Text = [barcode];
@@ -147,10 +163,10 @@ function dymoClient() {
     });
 }
 
-async function savePreview(file, item) {
+async function savePreview(file, line, labelXml) {
     const path = resolve(file.slice(0, -extname(file).length) + '.preview.png');
     const params = new URLSearchParams({
-        printerName: '', renderParamsXml: '', labelXml: item.xml, labelSetXml: '',
+        printerName: '', renderParamsXml: '', labelXml, labelSetXml: '',
     });
     const { data } = await dymoClient().post('RenderLabel', params);
     const encoded = typeof data === 'string' ? data.trim().replace(/^data:image\/png;base64,/i, '') : '';
@@ -159,10 +175,10 @@ async function savePreview(file, item) {
         throw new Error('DYMO RenderLabel returnerade ingen PNG-bild.');
     }
     writeFileSync(path, png);
-    console.log(`Förhandsvisning av rad ${item.line}: ${path}`);
+    console.log(`Förhandsvisning av rad ${line}: ${path}`);
 }
 
-async function printBatch(items, printerName, copies) {
+async function printBatch(printerName, copies, labelXml, labelSetXml) {
     const dymo = dymoClient();
     const printers = await parseDymoPrinters((await dymo.get('GetPrinters')).data);
     const connected = printers.filter(p => p.isConnected).map(p => p.name);
@@ -170,19 +186,17 @@ async function printBatch(items, printerName, copies) {
         throw new Error(`Skrivaren är inte ansluten. Anslutna skrivare: ${connected.join(', ') || 'inga'}.`);
     }
     const printParamsXml = `<LabelWriterPrintParams><Copies>${copies}</Copies><PrintQuality>Text</PrintQuality></LabelWriterPrintParams>`;
-    for (const [i, item] of items.entries()) {
-        try {
-            const response = await dymo.post('PrintLabel', new URLSearchParams({
-                printerName, printParamsXml, labelXml: item.xml, labelSetXml: '',
-            }));
-            if (String(response.data).trim().toLowerCase() === 'false') {
-                throw new Error('DYMO nekade utskriften.');
-            }
-        } catch (error) {
-            throw new Error(`Stopp på rad ${item.line} efter ${i} bekräftade rader. Kontrollera skrivarkön innan nytt försök. ${error.message}`);
+    try {
+        const response = await dymo.post('PrintLabel', new URLSearchParams({
+            printerName, printParamsXml, labelXml, labelSetXml,
+        }), { timeout: 120000 });
+        if (String(response.data).trim().toLowerCase() === 'false') {
+            throw new Error('DYMO nekade utskriften.');
         }
-        console.log(`Skickat ${i + 1}/${items.length}: ${item.name}`);
+    } catch (error) {
+        throw new Error(`Utskriftsjobbet kunde inte bekräftas. Kontrollera skrivarkön innan nytt försök. ${error.message}`);
     }
+    console.log(`Hela listan skickades som ett utskriftsjobb till ${printerName}.`);
 }
 
 async function main() {
@@ -230,24 +244,22 @@ async function main() {
         formatNames(items, pattern, replacement);
         console.log(`${path} (${template.media}) · Streckkod: ${code} · ${printer}`);
         console.log(`${items.length} rader × ${copies} kopior = ${items.length * copies} etiketter`);
+        const labelXml = template.render(items[0]);
         if (opts.test) {
             console.log('Ingen utskrift skickad.');
-            const first = items[0];
-            first.xml = template.render(first);
             try {
-                await savePreview(positionals[0], first);
+                await savePreview(positionals[0], items[0].line, labelXml);
             } catch (error) {
                 throw new Error(`Kunde inte spara förhandsvisningen: ${error.message}`);
             }
             return;
         }
-        for (const item of items) item.xml = template.render(item);
         if (!opts['skriv-ut']) {
             if (!rl || (await rl.question('Skriv ut alla? (ja/nej) [nej]: ')).trim().toLowerCase() !== 'ja') {
                 return console.log('Ingen utskrift skickad.');
             }
         }
-        await printBatch(items, printer, copies);
+        await printBatch(printer, copies, labelXml, template.renderSet(items));
     } finally {
         rl?.close();
     }
