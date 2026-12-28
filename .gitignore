@@ -5,6 +5,9 @@ secrets/*
 .env.*
 !.env.example
 /installers/
+/outputs/*/*.xlsx
+/outputs/*/*.csv
+*.preview.png
 /.venv/
 /.mypy_cache/
 __pycache__/

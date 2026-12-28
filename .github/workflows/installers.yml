@@ -18,7 +18,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Förbered releaseutkast
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            [[ "$draft" == true ]]
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Print Label $GITHUB_REF_NAME" --notes-file packaging/bootstrap/release-notes.md
+          fi
+
   build:
+    needs: prepare
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -55,46 +76,56 @@ jobs:
           }
           $node = (Get-Command node).Source
           python packaging/build_installer.py $version --node $node --test-update
+      - name: Ladda upp plattformens filer direkt till utkastet
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft) == true ]]
+          files=("installers/releases.$PLATFORM.json" "installers/PrintLabel-${GITHUB_REF_NAME#v}-$PLATFORM-full.nupkg")
+          if [[ "$PLATFORM" == win-x64 ]]; then
+            mkdir release
+            cp installers/*Setup.exe release/PrintLabel-win-x64-Setup.exe
+            files+=(release/PrintLabel-win-x64-Setup.exe)
+          else
+            files+=(installers/PrintLabel-osx-arm64-Setup.pkg installers/PrintLabel-osx-arm64-Portable.zip)
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
       - uses: actions/upload-artifact@v6
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: Installer-${{ matrix.platform }}
-          path: installers/
+          path: |
+            installers/*Setup.exe
+            installers/*Setup.pkg
+            installers/*Portable.zip
+            installers/releases.*.json
+            installers/*-full.nupkg
           if-no-files-found: error
           retention-days: 1
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: Installer-*
-          path: build
-      - name: Samla publika releasefiler
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir release bootstrap
-          setup=(build/Installer-win-x64/*Setup.exe)
-          [[ ${#setup[@]} -eq 1 && -f "${setup[0]}" ]]
-          cp "${setup[0]}" release/PrintLabel-win-x64-Setup.exe
-          cp build/Installer-osx-arm64/*Setup.pkg build/Installer-osx-arm64/*Portable.zip release/
-          cp build/Installer-*/releases.*.json build/Installer-*/*.nupkg release/
-          cp packaging/bootstrap/Installera-Print-Label.cmd bootstrap/
-          (cd bootstrap && zip ../release/Installera-Print-Label.zip Installera-Print-Label.cmd)
-      - name: Publicera GitHub Release
+      - name: Kontrollera filer och publicera GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release/* --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" release/* --title "Print Label $GITHUB_REF_NAME" --latest --notes-file packaging/bootstrap/release-notes.md
-          fi
+          tag="$GITHUB_REF_NAME"
+          [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]
+          zip -j Installera-Print-Label.zip packaging/bootstrap/Installera-Print-Label.cmd
+          gh release upload "$tag" Installera-Print-Label.zip --clobber
+          assets=$(gh release view "$tag" --json assets --jq '.assets[] | select(.size > 0 and .state == "uploaded") | .name')
+          for file in Installera-Print-Label.zip PrintLabel-win-x64-Setup.exe PrintLabel-osx-arm64-{Setup.pkg,Portable.zip} releases.{win-x64,osx-arm64}.json PrintLabel-"${tag#v}"-{win-x64,osx-arm64}-full.nupkg; do
+            grep -Fxq "$file" <<< "$assets" || { echo "Saknar $file"; exit 1; }
+          done
+          gh release edit "$tag" --draft=false --latest

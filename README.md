@@ -2,6 +2,77 @@
 
 A React and Tailwind label-printing app with an AG Grid Community article table.
 
+## Skriv ut etiketter från Excel eller CSV i terminalen
+
+Kör `npm ci` i projektmappen första gången med Node.js och npm installerade.
+Skriptet körs fristående från webbappen och använder DYMO Connect vid utskrift.
+
+```sh
+npm run etiketter -- "Mina artiklar.xlsx"
+```
+
+Välj liten eller stor etikett, streckkod, mall, antal kopior per rad och
+skrivare. Tryck Enter för att acceptera ett förval. Kontrollera antalet
+etiketter och svara `ja` för att skicka hela listan.
+
+Skriptet hoppar över rader som är sparade som dolda i XLSX, även genom
+filtrering. Spara filen efter filtrering och kontrollera antalet med `--test`.
+CSV saknar information om dolda rader.
+
+Använd första kalkylbladet i XLSX eller en UTF-8-kodad CSV med komma eller
+semikolon. Lägg rubrikerna på första raden. Exempel på CSV
+
+```csv
+Benämning;Streckkod
+Blå handduk;0123456789012
+Vit handduk;1234567890128
+```
+
+Spara streckkoder som text i Excel för att behålla inledande nollor.
+Standardmallarna använder EAN-13. Ange 12 siffror eller 13 med giltig
+kontrollsiffra. DYMO lägger själv till kontrollsiffran. Utan streckkod
+räcker kolumnen Benämning. Tomma rader hoppas över och dubbletter skrivs ut
+i filordning. Fel i en artikel stoppar körningen före första utskriften.
+
+```sh
+# Kontrollera hela filen och spara första etiketten som artiklar.preview.png
+npm run etiketter -- artiklar.csv --storlek stor --streckkod ja --test
+
+# Skicka direkt utan bekräftelse
+npm run etiketter -- artiklar.xlsx --storlek liten --streckkod nej --kopior 2 --skriv-ut
+```
+
+`--test` använder DYMO Connects `RenderLabel` för den första synliga artikeln
+efter formatering. Bilden sparas bredvid indatafilen och ersätts vid nästa
+lyckade test med samma filnamn. Ingen utskrift skickas. Om DYMO inte svarar
+visas ett fel och en eventuell tidigare bild ligger kvar.
+
+Med `--test` och `--skriv-ut` är förvalen liten etikett, streckkod och en
+kopia. Ange `--mall "min.label"` för en egen DYMO DieCutLabel med ett
+textfält och högst ett streckkodsfält. Benämningen ersätter hela texten
+med första textdelens formatering. En egen mall bestämmer pappersformatet.
+Storleken väljer då bara standardskrivare. Skriptet läser `DYMO_ENDPOINT`,
+`DYMO_PRINTER_SMALL` och `DYMO_PRINTER_LARGE` från miljön eller `.env`.
+Du kan ange exakt skrivarnamn med `--skrivare "DYMO Etikett 1"`.
+
+### Radbrytningar på etiketten
+
+Ange `nm,` vid frågan om radbrytning och tryck Enter vid frågan om ersättning.
+För Lingarn väljer följande kommando en stor etikett med streckkod och
+radbrytning efter `nm,` eller `Nm,`. Terminalen visar upp till tre ändrade
+benämningar och DYMO sparar den första etiketten som `Lingarn-0100.preview.png`
+bredvid Excel-filen.
+
+```sh
+npm run etiketter -- outputs/lingarn-0100/Lingarn-0100.xlsx --storlek stor --streckkod ja --format 'nm,' --test
+```
+
+Kommat blir kvar på första raden och nästa rad börjar utan extra mellanslag.
+`--format` tar ett JavaScript-regex utan omgivande snedstreck och söker efter
+alla träffar oavsett stora och små bokstäver. För att även ta bort kommat,
+använd `--format '(nm),\s*' --ersatt '$1//'`. I ersättningen står `$1` för
+första gruppen och `//` för radbrytning. Bara etikettens benämning ändras.
+
 ## Installerad Windows-app
 
 Windows-appen levereras som en fryst x64-applikation med medföljande Node.js,
